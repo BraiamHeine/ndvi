@@ -1,0 +1,2459 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de NDVI</title>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+/* ---- Leaflet (inline, exigido pela política de conteúdo do artefato) ---- */
+.leaflet-pane,.leaflet-tile,.leaflet-marker-icon,.leaflet-marker-shadow,.leaflet-tile-container,.leaflet-pane>svg,.leaflet-pane>canvas,.leaflet-zoom-box,.leaflet-image-layer,.leaflet-layer{position:absolute;left:0;top:0;}
+.leaflet-container{overflow:hidden;background:#ddd;outline-offset:1px;}
+.leaflet-tile,.leaflet-marker-icon,.leaflet-marker-shadow{-webkit-user-select:none;-moz-user-select:none;user-select:none;-webkit-user-drag:none;}
+.leaflet-tile::selection{background:transparent;}
+.leaflet-marker-icon,.leaflet-marker-shadow{display:block;}
+.leaflet-container .leaflet-overlay-pane svg{max-width:none!important;max-height:none!important;}
+.leaflet-container .leaflet-marker-pane img,.leaflet-container .leaflet-shadow-pane img,.leaflet-container .leaflet-tile-pane img,.leaflet-container img.leaflet-image-layer,.leaflet-container .leaflet-tile{max-width:none!important;max-height:none!important;width:auto;padding:0;}
+.leaflet-container img.leaflet-tile{mix-blend-mode:plus-lighter;}
+.leaflet-container.leaflet-touch-zoom{touch-action:pan-x pan-y;}
+.leaflet-container.leaflet-touch-drag{touch-action:pinch-zoom;}
+.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom{touch-action:none;}
+.leaflet-container{-webkit-tap-highlight-color:transparent;}
+.leaflet-container a{-webkit-tap-highlight-color:rgba(51,181,229,.4);color:#0078A8;}
+.leaflet-tile{filter:inherit;visibility:hidden;}
+.leaflet-tile-loaded{visibility:inherit;}
+.leaflet-zoom-box{width:0;height:0;box-sizing:border-box;z-index:800;border:2px dotted #38f;background:rgba(255,255,255,.5);}
+.leaflet-overlay-pane svg{-moz-user-select:none;}
+.leaflet-pane{z-index:400;}
+.leaflet-tile-pane{z-index:200;}
+.leaflet-overlay-pane{z-index:400;}
+.leaflet-shadow-pane{z-index:500;}
+.leaflet-marker-pane{z-index:600;}
+.leaflet-tooltip-pane{z-index:650;}
+.leaflet-popup-pane{z-index:700;}
+.leaflet-map-pane canvas{z-index:100;}
+.leaflet-map-pane svg{z-index:200;}
+.leaflet-control{position:relative;z-index:800;pointer-events:auto;float:left;clear:both;}
+.leaflet-top,.leaflet-bottom{position:absolute;z-index:1000;pointer-events:none;}
+.leaflet-top{top:0;}
+.leaflet-right{right:0;}
+.leaflet-bottom{bottom:0;}
+.leaflet-left{left:0;}
+.leaflet-right .leaflet-control{float:right;}
+.leaflet-top .leaflet-control{margin-top:10px;}
+.leaflet-bottom .leaflet-control{margin-bottom:10px;}
+.leaflet-left .leaflet-control{margin-left:10px;}
+.leaflet-right .leaflet-control{margin-right:10px;}
+.leaflet-zoom-animated{transform-origin:0 0;}
+svg.leaflet-zoom-animated{will-change:transform;}
+.leaflet-interactive{cursor:pointer;}
+.leaflet-grab{cursor:grab;}
+.leaflet-crosshair,.leaflet-crosshair .leaflet-interactive{cursor:crosshair;}
+.leaflet-popup-pane,.leaflet-control{cursor:auto;}
+.leaflet-dragging .leaflet-grab,.leaflet-dragging .leaflet-grab .leaflet-interactive,.leaflet-dragging .leaflet-marker-draggable{cursor:grabbing;}
+.leaflet-marker-icon,.leaflet-marker-shadow,.leaflet-image-layer,.leaflet-pane>svg path,.leaflet-tile-container{pointer-events:none;}
+.leaflet-marker-icon.leaflet-interactive,.leaflet-image-layer.leaflet-interactive,.leaflet-pane>svg path.leaflet-interactive,svg.leaflet-image-layer.leaflet-interactive path{pointer-events:auto;}
+.leaflet-container{font-family:"Helvetica Neue",Arial,Helvetica,sans-serif;font-size:.75rem;line-height:1.5;}
+.leaflet-bar{box-shadow:0 1px 5px rgba(0,0,0,.65);border-radius:4px;}
+.leaflet-bar a{background-color:#fff;border-bottom:1px solid #ccc;width:26px;height:26px;line-height:26px;display:block;text-align:center;text-decoration:none;color:#000;}
+.leaflet-bar a,.leaflet-control-layers-toggle{background-position:50% 50%;background-repeat:no-repeat;display:block;}
+.leaflet-bar a:hover,.leaflet-bar a:focus{background-color:#f4f4f4;}
+.leaflet-bar a:first-child{border-top-left-radius:4px;border-top-right-radius:4px;}
+.leaflet-bar a:last-child{border-bottom-left-radius:4px;border-bottom-right-radius:4px;border-bottom:none;}
+.leaflet-bar a.leaflet-disabled{cursor:default;background-color:#f4f4f4;color:#bbb;}
+.leaflet-touch .leaflet-bar a{width:30px;height:30px;line-height:30px;}
+.leaflet-control-zoom-in,.leaflet-control-zoom-out{font:bold 18px 'Lucida Console',Monaco,monospace;text-indent:1px;}
+.leaflet-control-attribution{background:rgba(255,255,255,.8);margin:0;padding:0 5px;color:#333;line-height:1.4;}
+.leaflet-control-attribution a{text-decoration:none;}
+.leaflet-control-attribution a:hover,.leaflet-control-attribution a:focus{text-decoration:underline;}
+.leaflet-control-scale-line{border:2px solid #777;border-top:none;line-height:1.1;padding:2px 5px 1px;white-space:nowrap;box-sizing:border-box;background:rgba(255,255,255,.8);text-shadow:1px 1px #fff;}
+.leaflet-popup{position:absolute;text-align:center;margin-bottom:20px;}
+.leaflet-popup-content-wrapper{padding:1px;text-align:left;border-radius:12px;}
+.leaflet-popup-content{margin:13px 24px 13px 20px;line-height:1.3;font-size:1.08333em;min-height:1px;}
+.leaflet-popup-tip-container{width:40px;height:20px;position:absolute;left:50%;margin-top:-1px;margin-left:-20px;overflow:hidden;pointer-events:none;}
+.leaflet-popup-tip{width:17px;height:17px;padding:1px;margin:-10px auto 0;pointer-events:auto;transform:rotate(45deg);}
+.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#fff;color:#333;box-shadow:0 3px 14px rgba(0,0,0,.4);}
+.leaflet-container a.leaflet-popup-close-button{position:absolute;top:0;right:0;border:none;text-align:center;width:24px;height:24px;font:16px/24px Tahoma,Verdana,sans-serif;color:#757575;text-decoration:none;background:transparent;}
+.leaflet-container a.leaflet-popup-close-button:hover,.leaflet-container a.leaflet-popup-close-button:focus{color:#585858;}
+.leaflet-popup-scrolled{overflow:auto;}
+.leaflet-tooltip{position:absolute;padding:6px;background-color:#fff;border:1px solid #fff;border-radius:3px;color:#222;white-space:nowrap;user-select:none;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.4);}
+/* ---- fim leaflet ---- */
+  :root{
+    --green-900:#1b4332;
+    --green-700:#2d6a4f;
+    --green-500:#40916c;
+    --green-300:#95d5b2;
+    --green-100:#d8f3dc;
+    --ink:#1b2b22;
+    --paper:#ffffff;
+    --muted:#6b7d72;
+    --border:#d9e6dd;
+    --amber:#b7791f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--green-100);
+    color:var(--ink);
+    padding:24px 16px 60px;
+  }
+  .wrap{max-width:980px;margin:0 auto;}
+  header{margin-bottom:20px;}
+  h1{font-size:1.5rem;margin:0 0 4px;color:var(--green-900);}
+  .sub{color:var(--muted);font-size:.92rem;margin:0;}
+  .tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;}
+  .tab-btn{
+    flex:1;min-width:160px;background:#fff;border:1px solid var(--border);
+    color:var(--green-900);font-weight:600;border-radius:10px;padding:10px 12px;
+    cursor:pointer;font-size:.88rem;
+  }
+  .tab-btn.active{background:var(--green-700);color:#fff;border-color:var(--green-700);}
+  .panel{display:none;}
+  .panel.active{display:block;}
+  .card{
+    background:var(--paper);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:20px;
+    margin-bottom:18px;
+    box-shadow:0 1px 3px rgba(27,67,50,.06);
+  }
+  .card h2{font-size:1.05rem;margin:0 0 12px;color:var(--green-700);}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+  @media (max-width:700px){.grid2{grid-template-columns:1fr;}}
+  .drop{
+    border:2px dashed var(--green-300);
+    border-radius:12px;
+    padding:18px;
+    text-align:center;
+    background:var(--green-100);
+    cursor:pointer;
+    transition:.15s;
+    display:block;
+  }
+  .drop:hover{border-color:var(--green-500);}
+  .drop.filled{border-style:solid;border-color:var(--green-500);background:#eefbf3;}
+  .drop input{display:none;}
+  .drop .label{font-weight:600;color:var(--green-700);display:block;margin-bottom:4px;}
+  .drop .fname{font-size:.82rem;color:var(--muted);word-break:break-all;}
+  button.primary{
+    background:var(--green-700);
+    color:#fff;
+    border:none;
+    border-radius:10px;
+    padding:12px 18px;
+    font-size:.95rem;
+    font-weight:600;
+    cursor:pointer;
+    width:100%;
+    transition:.15s;
+  }
+  button.primary:disabled{background:#aac4b5;cursor:not-allowed;}
+  button.primary:not(:disabled):hover{background:var(--green-900);}
+  .status{font-size:.85rem;color:var(--muted);margin-top:10px;min-height:1.2em;}
+  .status.err{color:#9b2c2c;}
+  .search-row input{min-width:0;}
+  .coord-import{border:1px dashed var(--green-300);border-radius:10px;padding:10px 12px;margin:0 0 12px;background:#fbfdfb;}
+  .ci-title{font-weight:700;color:var(--green-700);font-size:.92rem;}
+  .coord-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .coord-pair label,.ci-or{font-size:.78rem;color:var(--muted);display:block;margin:0 0 3px;}
+  .ci-or{margin-top:8px;}
+  .coord-import input{width:100%;min-width:0;box-sizing:border-box;padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:.92rem;}
+  .coord-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;}
+  .coord-box code{background:var(--green-100);border:1px solid var(--border);border-radius:7px;padding:6px 9px;font-size:.8rem;color:var(--ink);word-break:break-all;flex:1;min-width:160px;}
+  .coord-box button{flex-shrink:0;}
+  .coord-copied{color:var(--green-700)!important;}
+  canvas{width:100%;border-radius:10px;border:1px solid var(--border);background:#eee;}
+  .results{display:none;}
+  .stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px;}
+  @media (max-width:700px){.stat-row{grid-template-columns:repeat(2,1fr);}}
+  .stat{background:var(--green-100);border-radius:10px;padding:12px;text-align:center;}
+  .stat .v{font-size:1.25rem;font-weight:700;color:var(--green-900);}
+  .stat .k{font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:.82rem;}
+  .legend span{display:inline-flex;align-items:center;gap:6px;}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block;}
+  .zones{display:grid;gap:8px;margin-top:14px;}
+  .zone-bar{display:flex;align-items:center;gap:10px;}
+  .zone-bar .name{width:150px;font-size:.85rem;flex-shrink:0;}
+  .zone-bar .bar-bg{flex:1;height:10px;background:var(--green-100);border-radius:6px;overflow:hidden;}
+  .zone-bar .bar-fill{height:100%;border-radius:6px;}
+  .zone-bar .pct{width:48px;text-align:right;font-size:.85rem;font-weight:600;}
+  .dl{margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;}
+  .dl button{width:auto;flex:1;min-width:160px;}
+  .note{font-size:.82rem;color:var(--muted);line-height:1.5;}
+  .warn{font-size:.82rem;color:var(--amber);line-height:1.5;background:#fdf3e2;border:1px solid #f1d9a8;border-radius:10px;padding:10px 12px;margin:0 0 14px;}
+  canvas.hist{height:120px;background:#fff;}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;}
+  @media (max-width:700px){.cols{grid-template-columns:1fr;}}
+  .stretch-row{display:flex;align-items:center;gap:10px;margin:14px 0 4px;}
+  .stretch-row label{font-size:.85rem;color:var(--muted);flex-shrink:0;}
+  .stretch-row input[type=range]{flex:1;}
+  .stretch-row .val{font-size:.82rem;font-weight:600;color:var(--green-700);width:36px;text-align:right;}
+  .mode-toggle{display:flex;gap:6px;margin-bottom:10px;}
+  .mode-toggle button{flex:1;padding:8px;border-radius:8px;border:1px solid var(--green-500);background:#fff;color:var(--green-700);font-weight:600;font-size:.82rem;cursor:pointer;}
+  .mode-toggle button.active{background:var(--green-700);color:#fff;}
+  .ref-table{display:grid;gap:8px;margin:0 0 10px;}
+  .ref-row{display:flex;gap:10px;align-items:flex-start;}
+  .ref-row .sw{width:14px;height:14px;border-radius:4px;flex-shrink:0;margin-top:3px;}
+  .ref-row .range{font-weight:700;font-size:.85rem;width:92px;flex-shrink:0;color:var(--green-900);}
+  .ref-row .desc{font-size:.84rem;color:var(--ink);line-height:1.4;}
+  .interp-tag{display:inline-block;font-size:.78rem;font-weight:600;padding:2px 9px;border-radius:999px;margin-top:6px;}
+  .field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;}
+  @media (max-width:600px){.field-row{grid-template-columns:1fr;}}
+  .field-row label{font-size:.8rem;color:var(--muted);display:block;margin-bottom:4px;}
+  .field-row input{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:.9rem;}
+  .scene-list{display:grid;gap:10px;margin-top:14px;}
+  .scene{display:flex;gap:12px;border:1px solid var(--border);border-radius:10px;padding:10px;align-items:center;flex-wrap:wrap;}
+  .scene img{width:72px;height:72px;object-fit:cover;border-radius:8px;background:#eee;flex-shrink:0;}
+  .scene .info{flex:1;min-width:140px;}
+  .scene .info .d{font-weight:600;font-size:.9rem;}
+  .scene .info .c{font-size:.8rem;color:var(--muted);}
+  .scene .acts{display:flex;gap:6px;flex-wrap:wrap;}
+  .scene .acts button{font-size:.78rem;padding:7px 10px;border-radius:8px;border:1px solid var(--green-500);background:#fff;color:var(--green-700);font-weight:600;cursor:pointer;}
+  .scene .acts button:hover{background:var(--green-100);}
+  .scene .acts button:disabled{opacity:.5;cursor:wait;}
+  .search-row{display:flex;gap:8px;margin-bottom:10px;}
+  .search-row input{flex:1;padding:9px 10px;border:1px solid var(--border);border-radius:8px;font-size:.9rem;}
+  .search-row button{flex-shrink:0;padding:9px 14px;border-radius:8px;border:1px solid var(--green-500);background:#fff;color:var(--green-700);font-weight:600;cursor:pointer;font-size:.85rem;}
+  #mapPicker{height:280px;border-radius:12px;margin-bottom:10px;border:1px solid var(--border);}
+  .ndvi-scene-card{border-top:3px solid var(--green-500);}
+  .scene-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
+  .scene-head h3{margin:0;font-size:1rem;color:var(--green-900);}
+  .scene-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .scene-actions button{font-size:.78rem;padding:7px 10px;border-radius:8px;border:1px solid var(--green-500);background:#fff;color:var(--green-700);font-weight:600;cursor:pointer;}
+  .scene-actions button:hover{background:var(--green-100);}
+  .scene-actions button.danger{border-color:#c0392b;color:#c0392b;}
+  .scene-actions button.danger:hover{background:#fdeceb;}
+  .canvas-wrap{position:relative;}
+  .btn-ampliar{position:absolute;top:8px;right:8px;z-index:2;background:rgba(27,67,50,.85);color:#fff;border:none;border-radius:8px;padding:6px 10px;font-size:.78rem;font-weight:600;cursor:pointer;}
+  .btn-ampliar:hover{background:var(--green-900);}
+  .evo-chart-wrap canvas{width:100%;height:160px;background:#fff;}
+  .lightbox{display:none;position:fixed;inset:0;background:rgba(10,20,14,.94);z-index:2000;flex-direction:column;}
+  .lightbox.open{display:flex;}
+  .lightbox-top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:#fff;gap:10px;}
+  .lightbox-top .lb-title{font-size:.9rem;font-weight:600;}
+  .lightbox-top button{background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:8px;padding:8px 12px;font-size:.9rem;cursor:pointer;flex-shrink:0;}
+  .lightbox-body{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;position:relative;padding:0 8px;min-height:0;}
+  .lightbox-body canvas{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:8px;background:#000;}
+  .lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.2);border:none;color:#fff;font-size:1.4rem;padding:10px 14px;border-radius:999px;cursor:pointer;}
+  .lb-prev{left:4px;}
+  .lb-next{right:4px;}
+  .lightbox-bottom{color:#dfe9e2;font-size:.82rem;text-align:center;padding:10px 16px 18px;flex-shrink:0;}
+  .lightbox-legend{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:6px;font-size:.78rem;color:#cfe3d6;}
+  .btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;}
+  button.sec,label.sec{font-size:.85rem;padding:10px 12px;border-radius:9px;border:1px solid var(--green-500);background:#fff;color:var(--green-700);font-weight:600;cursor:pointer;min-height:42px;display:inline-flex;align-items:center;gap:4px;}
+  button.sec.on{background:var(--green-700);color:#fff;border-color:var(--green-700);}
+  button.sec.danger{border-color:#c0392b;color:#c0392b;}
+  button.danger-btn{background:#c0392b;}
+  .warn-card{background:#fff7e6;border:1px solid #f0c36d;font-size:.9rem;line-height:1.45;}
+  select{width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:16px;background:#fff;color:var(--ink);}
+  .ndvi-px,#lightboxCanvas,.ndvi-overlay{image-rendering:pixelated;image-rendering:crisp-edges;}
+  .ndvi-px{width:100%;height:auto;max-height:60vh;object-fit:contain;
+  background:repeating-conic-gradient(#eef3ef 0 25%,#fff 0 50%) 0 0/16px 16px;}
+  #mapPicker{height:360px;}
+  @media(max-width:700px){#mapPicker{height:68vh;min-height:420px;}}
+  .overlay-ctl{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:.85rem;margin:6px 0;color:var(--green-900);}
+  .manual-box summary{cursor:pointer;font-weight:600;color:var(--green-900);}
+  .ref-box{background:#f3f8f4;border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:10px 0;font-size:.86rem;line-height:1.45;}
+  .ref-box ul{margin:6px 0 0;padding-left:18px;}
+  .ref-box li{margin:3px 0;}
+  .chk{display:flex;gap:8px;align-items:center;font-size:.88rem;margin:8px 0 0;}
+  .chk input{width:20px;height:20px;}
+  .roi-row{border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin:8px 0;}
+  .roi-title{display:flex;align-items:center;gap:6px;font-weight:600;flex-wrap:wrap;}
+  .roi-title .interp-tag{margin-top:0;}
+  .roi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:6px 0;}
+  .roi-grid div{background:#f3f8f4;border-radius:8px;padding:6px 4px;text-align:center;}
+  .roi-grid b{display:block;font-size:1rem;color:var(--green-900);}
+  .roi-grid span{font-size:.7rem;color:var(--muted);line-height:1.2;display:block;}
+  .disclaimer ul{margin:6px 0 0 18px;padding:0;font-size:.8rem;color:var(--muted);line-height:1.5;}
+  .disclaimer li{margin-bottom:5px;}
+  .free-tag{display:inline-block;margin-top:6px;font-size:.75rem;font-weight:700;color:var(--green-700);background:var(--green-100);border-radius:20px;padding:2px 10px;}
+  .author-box{margin:10px 0 4px;padding:10px 12px;border-left:4px solid var(--green-700);background:#fff;border-radius:8px;}
+  .author-name{font-size:1.02rem;font-weight:700;color:var(--green-900);}
+  .author-sub{font-size:.86rem;color:var(--muted);margin-top:2px;}
+  .author-sub a{color:var(--green-700);font-weight:600;text-decoration:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🌱 Calculadora de vegetação / NDVI</h1>
+    <div class="author-box"><div class="author-name">Eng. Agrônomo Me. Braiam Heine de Assis</div><div class="author-sub">Desenvolvimento Técnico de Mercado</div><div class="author-sub">📱 Contato: <b style="color:var(--green-700);white-space:nowrap;">(64) 99695-6175</b></div><span class="free-tag">Acesso gratuito · veja o aviso legal no fim da página</span></div>
+    <p class="sub">Marque o talhão no mapa, gere o NDVI de satélite direto, compare as datas com contraste e exporte as imagens — ou estime a vegetação por foto comum.</p>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="tabSat">🛰️ Talhão + satélite</button>
+    <button class="tab-btn" data-tab="tabNdvi">📈 NDVI · histórico</button>
+    <button class="tab-btn" data-tab="tabRgb">📷 Foto comum (aproximado)</button>
+  </div>
+
+  <!-- ===================== ABA TALHÃO + SATÉLITE ===================== -->
+  <div class="panel active" id="tabSat">
+    <div class="card warn-card" id="satAppOnly" style="display:none;">
+      <b>O mapa e o satélite só funcionam no app instalado (APK).</b> O visualizador do Claude bloqueia conexões externas (mapa, satélite, GPS e busca de lugar). No celular, use o app NDVI para marcar o talhão e gerar o NDVI direto. A aba de fotos funciona normalmente aqui.
+    </div>
+
+    <div class="card">
+      <h2>1. Marque o talhão</h2>
+      <div class="search-row">
+        <input type="text" id="mapSearch" placeholder="Buscar cidade ou fazenda (ex: Jataí, GO)">
+        <button type="button" id="btnMapSearch">Buscar</button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="sec" id="btnGps">📍 Minha posição</button>
+        <button type="button" class="sec" id="btnFollow">🧭 Seguir GPS</button>
+        <button type="button" class="sec" id="btnLayer">🗺️ Ver mapa de ruas</button>
+      </div>
+      <div class="coord-box" id="gpsCoordsBox" style="display:none;">
+        <span class="ci-or" style="margin:0;width:100%;">Sua posição (latitude, longitude):</span>
+        <code id="gpsCoordsText"></code>
+        <button type="button" class="sec" id="btnCopyGps">📋 Copiar coordenadas</button>
+      </div>
+      <div class="coord-import">
+        <div class="ci-title">📌 Abrir um local por coordenadas</div>
+        <p class="note" style="margin:2px 0 8px;">Serve para abrir, de casa e com internet, um ponto ou talhão que alguém marcou no campo e mandou por WhatsApp.<br>
+        <b>Latitude primeiro, longitude depois.</b> No Brasil as duas começam com <b>sinal de menos (−)</b>. Pode usar ponto ou vírgula nos decimais.<br>
+        Exemplo (Jataí-GO): latitude <b>-17.881234</b> · longitude <b>-51.714567</b></p>
+        <div class="coord-pair">
+          <div><label for="latIn">Latitude</label><input type="text" id="latIn" placeholder="-17.881234" autocomplete="off"></div>
+          <div><label for="lonIn">Longitude</label><input type="text" id="lonIn" placeholder="-51.714567" autocomplete="off"></div>
+        </div>
+        <label for="coordsImportInput" class="ci-or">ou cole o texto copiado do app (ponto ou talhão inteiro):</label>
+        <input type="text" id="coordsImportInput" placeholder="-17.881234, -51.714567" autocomplete="off">
+        <button type="button" class="sec" id="btnImportCoords" style="margin-top:8px;">📥 Abrir local no mapa</button>
+      </div>
+      <div id="mapPicker"></div>
+      <div class="btn-row">
+        <button type="button" class="sec" id="btnDraw">✏️ Desenhar talhão</button>
+        <button type="button" class="sec" id="btnGpsPoint">➕ Ponto do GPS</button>
+        <button type="button" class="sec" id="btnUndo">↩️ Desfazer ponto</button>
+        <button type="button" class="sec danger" id="btnClearPoly">🗑️ Limpar</button>
+      </div>
+      <p class="note" id="polyInfo"></p>
+      <div class="coord-box" id="talhaoCoordsBox" style="display:none;">
+        <span class="ci-or" style="margin:0;width:100%;">Cantos do talhão (latitude,longitude ; ...) — copie e mande por WhatsApp:</span>
+        <code id="talhaoCoordsText"></code>
+        <button type="button" class="sec" id="btnCopyTalhao">📋 Copiar coordenadas do talhão</button>
+      </div>
+      <div id="overlayCtl" class="overlay-ctl" style="display:none;">
+        <span id="overlayLabel"></span>
+        <label>Transparência <input type="range" id="overlayOpacity" min="10" max="100" value="85"></label>
+        <button type="button" class="sec" id="btnOverlayOff">Tirar NDVI do mapa</button>
+      </div>
+      <div class="field-row">
+        <div><label>Nome do talhão</label><input type="text" id="talhaoNome" placeholder="Ex: Talhão 3 – Sede"></div>
+        <div style="display:flex;align-items:flex-end;"><button type="button" class="primary" id="btnSaveTalhao">💾 Salvar talhão</button></div>
+      </div>
+      <div class="field-row">
+        <div><label>Talhões salvos</label><select id="talhaoSelect"><option value="">— escolher —</option></select></div>
+        <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="sec danger" id="btnDelTalhao">Excluir salvo</button>
+          <label class="sec file-btn">📂 Importar KML/GeoJSON<input type="file" id="fileKml" accept=".kml,.geojson,.json" hidden></label>
+        </div>
+      </div>
+      <div class="status" id="statusMap"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Gere o NDVI do talhão (Sentinel-2, 10 m)</h2>
+      <div class="field-row">
+        <div><label>Data inicial</label><input type="date" id="satInicio"></div>
+        <div><label>Data final</label><input type="date" id="satFim"></div>
+      </div>
+      <div class="field-row">
+        <div><label>Nuvem máxima na cena (%)</label><input type="number" id="satNuvem" value="40" min="0" max="100"></div>
+        <div style="display:flex;align-items:flex-end;"><button class="primary" id="btnBuscarSat">🔎 Buscar datas</button></div>
+      </div>
+      <div class="status" id="statusSat"></div>
+      <div id="satBatch" class="btn-row" style="display:none;">
+        <button class="primary" id="btnGerarTodas">⚡ Gerar NDVI de todas as datas</button>
+        <button type="button" class="sec" id="btnIrHist">📈 Abrir histórico</button>
+      </div>
+      <div class="scene-list" id="sceneList"></div>
+      <p class="note">O NDVI é calculado só dentro do talhão, com as bandas B4 (vermelho) e B8 (infravermelho próximo) do Sentinel-2 — o app baixa apenas o recorte da área, não a imagem inteira. Nuvens e sombras que o próprio satélite detecta saem do cálculo (ficam transparentes) e a % aparece em cada data.</p>
+    </div>
+  </div>
+
+  <!-- ===================== ABA NDVI · HISTÓRICO ===================== -->
+  <div class="panel" id="tabNdvi">
+    <div class="card" id="ndviEmpty">
+      <h2>Nenhuma data no histórico ainda</h2>
+      <p class="note" style="margin:0;">Marque o talhão e gere o NDVI na aba <b>Talhão + satélite</b> — cada data entra aqui automaticamente. Também dá para carregar bandas de outro sensor manualmente, logo abaixo.</p>
+    </div>
+
+    <div class="results" id="results">
+      <div class="card">
+        <h2>Visualização (vale para todas as datas)</h2>
+        <div class="mode-toggle">
+          <button type="button" class="active" id="modeColorNdvi">🎨 Colorido</button>
+          <button type="button" id="modeGrayNdvi">⬛ Preto e branco</button>
+        </div>
+        <div class="field-row" style="margin-top:6px;">
+          <div><label>Escala de cores</label>
+            <select id="scaleNdvi">
+              <option value="scene">Por data (realça manchas)</option>
+              <option value="common">Comum entre datas (evolução)</option>
+              <option value="fixed">Fixa de 0 a 1 (padrão)</option>
+            </select>
+          </div>
+        </div>
+        <div class="stretch-row" id="stretchRowNdvi">
+          <label>Contraste</label>
+          <input type="range" id="stretchNdvi" min="0" max="40" value="2">
+          <span class="val" id="stretchNdviVal">2%</span>
+        </div>
+        <p class="note" style="margin:6px 0 0;" id="scaleNote"></p>
+        <p class="note" style="margin:6px 0 0;">Toque em "🔍 Ampliar" para ver em tela cheia e passar data a data com ◀ ▶.</p>
+      </div>
+
+      <div id="ndviCardsContainer"></div>
+
+      <div class="card">
+        <h2>Evolução ao longo do tempo</h2>
+        <div class="evo-chart-wrap"><canvas id="evoChart"></canvas></div>
+        <div class="legend" id="evoLegend"></div>
+        <div class="zones" id="ndviComparisonTable" style="margin-top:14px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Exportar</h2>
+        <div class="field-row">
+          <div><label>Assinatura no rodapé das imagens</label><input type="text" id="sigInput" placeholder="Seu nome · contato"></div>
+        </div>
+        <div class="dl">
+          <button class="primary" id="btnExportAll">📤 Exportar todas as imagens (PNG)</button>
+          <button class="primary" id="btnDlCsv">⬇️ Histórico (CSV)</button>
+          <button class="primary danger-btn" id="btnClearHist">🗑️ Limpar histórico</button>
+        </div>
+        <div class="status" id="statusExport"></div>
+        <p class="note">No app, os arquivos vão direto para a pasta <b>Downloads</b> do celular.</p>
+      </div>
+    </div>
+
+    <details class="card manual-box">
+      <summary>Carregar bandas manualmente (outro sensor / arquivo GeoTIFF)</summary>
+      <div class="grid2" style="margin-top:12px;">
+        <label class="drop" id="dropRed">
+          <input type="file" id="fileRed" accept="image/*,.tif,.tiff">
+          <span class="label">🔴 Banda do Vermelho (B4)</span>
+          <span class="fname" id="nameRed">Toque para escolher o arquivo</span>
+        </label>
+        <label class="drop" id="dropNir">
+          <input type="file" id="fileNir" accept="image/*,.tif,.tiff">
+          <span class="label">🌑 Banda do Infravermelho (B8/NIR)</span>
+          <span class="fname" id="nameNir">Toque para escolher o arquivo</span>
+        </label>
+      </div>
+      <p class="note">As duas bandas precisam ter o mesmo tamanho em pixels e cobrir a mesma área.</p>
+      <div class="field-row" style="margin-top:10px;">
+        <div><label>Data desta cena</label><input type="date" id="dateNdvi"></div>
+        <div><label>Talhão / identificação</label><input type="text" id="nameNdviManual" placeholder="Opcional"></div>
+      </div>
+      <button class="primary" id="btnCalc" disabled>Calcular e adicionar ao histórico</button>
+      <div class="status" id="status"></div>
+    </details>
+  </div>
+
+  <!-- ===================== ABA FOTO COMUM (VARI) ===================== -->
+  <div class="panel" id="tabRgb">
+    <div class="card">
+      <div class="warn">Uma foto comum (celular ou drone sem sensor infravermelho) não registra infravermelho, então não dá para calcular o NDVI de verdade com ela. O que segue abaixo é o índice <b>VARI</b>, calculado só com vermelho/verde/azul: ele mede <b>o quanto o pixel é verde</b> em relação ao vermelho — não equivale ao NDVI de satélite.</div>
+      <div class="ref-box">
+        <b>O que o VARI mede — e o que não mede</b>
+        <ul>
+          <li><b>Mede:</b> intensidade de verde (cobertura verde). Serve para achar falhas, solo exposto, amarelecimento e manchas.</li>
+          <li><b>Não mede vigor nem produtividade direto:</b> planta daninha também é verde; deficiência ou doença no começo pode continuar verde; folha nova e brilho do sol mudam a cor.</li>
+          <li><b>Satura em dossel fechado:</b> depois que a cultura fecha, o valor para de subir (~0,35–0,45). Duas áreas fechadas dão números quase iguais mesmo com diferença no campo.</li>
+          <li><b>Média esconde mancha:</b> se 10% de uma área tem falha, a média cai pouco. Por isso compare a <b>% da área abaixo do limite</b> e a <b>uniformidade (CV)</b>, não só a média.</li>
+        </ul>
+      </div>
+
+      <h2>Como interpretar os valores (VARI)</h2>
+      <div class="ref-table">
+        <div class="ref-row"><span class="sw" style="background:#a89164"></span><span class="range">Abaixo de 0</span><span class="desc">Solo exposto, palhada ou vegetação muito escassa/estressada</span></div>
+        <div class="ref-row"><span class="sw" style="background:#decd89"></span><span class="range">0,00–0,10</span><span class="desc">Verde baixo — cobertura rala, falha, amarelecimento ou início de desenvolvimento</span></div>
+        <div class="ref-row"><span class="sw" style="background:#a0d278"></span><span class="range">0,10–0,25</span><span class="desc">Verde médio — cobertura parcial ou vegetação menos verde</span></div>
+        <div class="ref-row"><span class="sw" style="background:#468a50"></span><span class="range">Acima de 0,25</span><span class="desc">Verde alto — cobertura fechada e bem verde (não garante vigor: pode ser daninha)</span></div>
+      </div>
+      <p class="note">Essas faixas são uma referência prática, não um padrão científico fechado: luz, exposição da câmera, horário da foto e o próprio aparelho mudam o resultado. Use os valores principalmente para <b>comparar áreas dentro da mesma foto ou fotos tiradas em condições parecidas</b> — a comparação é mais confiável do que o número isolado.</p>
+
+      <h2 style="margin-top:14px;">Carregar as fotos</h2>
+      <label class="drop" id="dropRgb">
+        <input type="file" id="fileRgb" accept="image/*" multiple>
+        <span class="label">📷 Fotos comuns (RGB)</span>
+        <span class="fname" id="nameRgb">Toque para escolher uma ou várias fotos da galeria</span>
+      </label>
+      <p class="note" style="margin-bottom:0;">Pode escolher várias fotos para comparar entre si. Depois de calcular, dá também para arrastar sobre cada foto e marcar retângulos (por exemplo, duas fileiras diferentes) e comparar o índice entre essas áreas dentro da mesma foto.</p>
+    </div>
+
+    <div class="card">
+      <button class="primary" id="btnCalcVari" disabled>Calcular índice aproximado</button>
+      <div class="status" id="statusVari"></div>
+    </div>
+
+    <div class="results" id="resultsVari">
+      <div class="card">
+        <h2>Visualização (aplica a todas as fotos)</h2>
+        <div class="mode-toggle">
+          <button type="button" class="active" id="modeColorVari">🎨 Colorido</button>
+          <button type="button" id="modeGrayVari">⬛ Preto e branco</button>
+        </div>
+        <div class="stretch-row">
+          <label>Contraste</label>
+          <input type="range" id="stretchVari" min="0" max="40" value="5">
+          <span class="val" id="stretchVariVal">5%</span>
+        </div>
+        <p class="note" id="contrastWarnVari" style="margin:4px 0 0;"></p>
+        <div class="stretch-row" style="margin-top:10px;">
+          <label>Limite de falha</label>
+          <input type="range" id="thrVari" min="-0.10" max="0.50" step="0.01" value="0.20">
+          <span class="val" id="thrVariVal">0,20</span>
+        </div>
+        <label class="chk"><input type="checkbox" id="hlVari"> Destacar em rosa no mapa o que está abaixo do limite</label>
+        <p class="note" style="margin:4px 0 0;">Ajuste o limite até o rosa cobrir só as falhas/manchas que você vê no campo. As áreas marcadas passam a mostrar <b>quanto % está abaixo do limite</b> — é isso que diferencia uma área com mancha de uma uniforme.</p>
+      </div>
+
+      <div id="variCardsContainer"></div>
+
+      <div class="card">
+        <h2>Comparativo entre as fotos</h2>
+        <div class="zones" id="variComparisonTable"></div>
+        <div class="dl">
+          <button class="primary" id="btnDlCsvV">⬇️ Comparativo completo (CSV)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card disclaimer">
+    <h2 style="font-size:1rem;">Aviso legal e termos de uso</h2>
+    <ul>
+      <li><b>Acesso gratuito.</b> A ferramenta é disponibilizada sem custo, para apoio técnico, e pode ser alterada ou descontinuada a qualquer momento, sem aviso.</li>
+      <li><b>Resultados estimativos.</b> Os índices (NDVI de satélite e índices de foto comum) são aproximações e dependem de nuvens, sombra, luz, resolução da imagem (10 m no satélite) e estádio da cultura. Não substituem a avaliação agronômica em campo nem a recomendação de um profissional habilitado.</li>
+      <li><b>Isenção de responsabilidade.</b> O uso das informações e qualquer decisão de manejo tomada a partir delas são de responsabilidade exclusiva do usuário. O autor não se responsabiliza por perdas, danos ou prejuízos diretos ou indiretos decorrentes do uso da ferramenta, de erros, de falhas de conexão ou de indisponibilidade de dados.</li>
+      <li><b>Dados de terceiros.</b> As imagens de satélite são do programa Copernicus Sentinel-2 (ESA), acessadas pelo Microsoft Planetary Computer; o mapa usa serviços públicos de mapas. A disponibilidade e a qualidade desses dados não dependem do autor.</li>
+      <li><b>Seus dados.</b> Talhões salvos e fotos analisadas ficam no seu próprio aparelho; a ferramenta não envia nem armazena esses dados com o autor.</li>
+    </ul>
+    <p class="note" style="margin:6px 0 0;">Ao usar a ferramenta, você declara estar ciente destas condições. Autor: Eng. Agrônomo Me. Braiam Heine de Assis · (64) 99695-6175.</p>
+  </div>
+
+</div>
+
+<div class="lightbox" id="lightbox">
+  <div class="lightbox-top">
+    <div class="lb-title" id="lbTitle">—</div>
+    <button type="button" id="lbClose">✕ Fechar</button>
+  </div>
+  <div class="lightbox-body">
+    <button type="button" class="lb-nav lb-prev" id="lbPrev">◀</button>
+    <canvas id="lightboxCanvas"></canvas>
+    <button type="button" class="lb-nav lb-next" id="lbNext">▶</button>
+  </div>
+  <div class="lightbox-bottom">
+    <div id="lbStats"></div>
+    <div class="lightbox-legend" id="lbLegend"></div>
+  </div>
+</div>
+
+<script>
+/* ---------- abas ---------- */
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+/* ---------- utilidades comuns ---------- */
+function percentile(sortedArr, p){
+  if(sortedArr.length===0) return NaN;
+  const idx = (sortedArr.length - 1) * p;
+  const lo = Math.floor(idx), hi = Math.ceil(idx);
+  if(lo === hi) return sortedArr[lo];
+  return sortedArr[lo] + (sortedArr[hi]-sortedArr[lo]) * (idx - lo);
+}
+
+function rampColor(t, mode){
+  // t de 0 a 1 dentro do intervalo esticado (contraste)
+  if(isNaN(t)) return [255,255,255,0];
+  t = Math.max(0, Math.min(1, t));
+  if(mode === 'gray'){
+    const v = Math.round(t*255);
+    return [v,v,v,255];
+  }
+  const stops = [
+    [0.00, [120,120,120]],
+    [0.20, [168,140,100]],
+    [0.40, [222,205,137]],
+    [0.60, [160,210,120]],
+    [0.80, [70,160,80]],
+    [1.00, [20,90,40]]
+  ];
+  for(let i=0;i<stops.length-1;i++){
+    const [t0,c0]=stops[i], [t1,c1]=stops[i+1];
+    if(t>=t0 && t<=t1){
+      const f = (t1===t0) ? 0 : (t-t0)/(t1-t0);
+      return [
+        Math.round(c0[0]+(c1[0]-c0[0])*f),
+        Math.round(c0[1]+(c1[1]-c0[1])*f),
+        Math.round(c0[2]+(c1[2]-c0[2])*f),
+        255
+      ];
+    }
+  }
+  return [20,90,40,255];
+}
+
+function loadImageFromFile(file){
+  return new Promise((resolve,reject)=>{
+    const img = new Image();
+    img.onload = ()=>{ resolve(img); URL.revokeObjectURL(img.src); };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function readImageAsGrayBand(file){
+  const img = await loadImageFromFile(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img,0,0);
+  const id = ctx.getImageData(0,0,canvas.width,canvas.height);
+  const n = canvas.width*canvas.height;
+  const band = new Float32Array(n);
+  for(let i=0;i<n;i++){
+    band[i] = 0.299*id.data[i*4] + 0.587*id.data[i*4+1] + 0.114*id.data[i*4+2];
+  }
+  return {band, width:canvas.width, height:canvas.height};
+}
+
+async function readImageRGB(file){
+  const img = await loadImageFromFile(file);
+  const canvas = document.createElement('canvas');
+  const maxDim = 1600; // limite para no travar em fotos muito grandes
+  let w = img.naturalWidth, h = img.naturalHeight;
+  if(Math.max(w,h) > maxDim){
+    const scale = maxDim/Math.max(w,h);
+    w = Math.round(w*scale); h = Math.round(h*scale);
+  }
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img,0,0,w,h);
+  const id = ctx.getImageData(0,0,w,h);
+  const n = w*h;
+  const R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n);
+  for(let i=0;i<n;i++){
+    R[i]=id.data[i*4]; G[i]=id.data[i*4+1]; B[i]=id.data[i*4+2];
+  }
+  return {R,G,B,width:w,height:h};
+}
+
+/* ---------- downloads (capability) ---------- */
+let downloadsApi = null;
+(async ()=>{
+  try{ downloadsApi = await window.claude.use('downloads'); }catch(e){ downloadsApi = null; }
+})();
+function blobOrStringToBase64(data){
+  return new Promise((resolve,reject)=>{
+    if(typeof data === 'string'){
+      resolve(btoa(unescape(encodeURIComponent(data))));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = ()=> resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = reject;
+    reader.readAsDataURL(data);
+  });
+}
+
+async function saveFile(filename, data, statusElId){
+  // App Android nativo (APK) — ponte Java
+  if(window.AndroidBridge && window.AndroidBridge.saveFile){
+    try{
+      const base64 = await blobOrStringToBase64(data);
+      window.AndroidBridge.saveFile(filename, base64);
+    }catch(err){
+      if(statusElId) setText(statusElId, 'Não foi possível salvar: '+err.message, true);
+    }
+    return;
+  }
+  // Artefato do Claude (navegador)
+  if(!downloadsApi){
+    if(statusElId) setText(statusElId, 'Download indisponível nesta visualização.', true);
+    return;
+  }
+  try{ await downloadsApi.save({filename, data}); }
+  catch(err){
+    if(err && err.code === 'declined') return;
+    if(statusElId) setText(statusElId, 'Não foi possível salvar: ' + (err && err.message ? err.message : err), true);
+  }
+}
+function setText(id, msg, isErr){
+  const el = document.getElementById(id);
+  el.textContent = msg;
+  el.className = 'status' + (isErr ? ' err' : '');
+}
+
+/* ---------- lightbox (ampliar / comparar foto a foto, data a data) ---------- */
+let lbKind = null, lbIdx = 0;
+function lbList(){ return lbKind === 'ndvi' ? ndviScenes : (lbKind === 'vari' ? variPhotos : []); }
+function openLightbox(kind, idx){
+  lbKind = kind; lbIdx = idx;
+  document.getElementById('lightbox').classList.add('open');
+  renderLightbox();
+}
+function closeLightbox(){
+  document.getElementById('lightbox').classList.remove('open');
+  lbKind = null;
+}
+function lbStep(delta){
+  const list = lbList();
+  if(!list.length) return;
+  lbIdx = (lbIdx + delta + list.length) % list.length;
+  renderLightbox();
+}
+function renderLightbox(){
+  const list = lbList();
+  if(!list.length){ closeLightbox(); return; }
+  if(lbIdx >= list.length) lbIdx = list.length - 1;
+  const item = list[lbIdx];
+  const canvas = document.getElementById('lightboxCanvas');
+  canvas.width = item.width; canvas.height = item.height;
+  const ctx = canvas.getContext('2d');
+  if(item.canvas) ctx.drawImage(item.canvas, 0, 0);
+  else if(item.baseImageData) ctx.putImageData(item.baseImageData, 0, 0);
+  const label = lbKind === 'ndvi' ? ('📅 '+item.dateLabel) : item.name;
+  document.getElementById('lbTitle').textContent = label+' — '+(lbIdx+1)+'/'+list.length;
+  document.getElementById('lbStats').textContent =
+    'Médio: '+item.mean.toFixed(3)+'  ·  Mediana: '+item.median.toFixed(3)+'  ·  Mín: '+item.min.toFixed(3)+'  ·  Máx: '+item.max.toFixed(3);
+  const legend = document.getElementById('lbLegend');
+  legend.innerHTML = '';
+  const mode = lbKind === 'ndvi' ? modeNdvi : modeVari;
+  [0,0.25,0.5,0.75,1].forEach(t=>{
+    const [r,g,b] = rampColor(t, mode);
+    const val = (item.lo + t*(item.hi-item.lo)).toFixed((item.hi-item.lo)<0.2?3:2);
+    const span = document.createElement('span');
+    span.innerHTML = `<span class="sw" style="background:rgb(${r},${g},${b})"></span>${val}`;
+    legend.appendChild(span);
+  });
+}
+document.getElementById('lbClose').addEventListener('click', closeLightbox);
+document.getElementById('lbPrev').addEventListener('click', ()=>lbStep(-1));
+document.getElementById('lbNext').addEventListener('click', ()=>lbStep(1));
+document.getElementById('lightbox').addEventListener('click', (e)=>{ if(e.target.id==='lightbox') closeLightbox(); });
+document.addEventListener('keydown', (e)=>{
+  if(!document.getElementById('lightbox').classList.contains('open')) return;
+  if(e.key==='Escape') closeLightbox();
+  if(e.key==='ArrowLeft') lbStep(-1);
+  if(e.key==='ArrowRight') lbStep(1);
+});
+
+/* =========================================================
+   ABA NDVI · HISTÓRICO — todas as datas, de satélite ou manuais
+   ========================================================= */
+let redData=null, nirData=null, widthN=0, heightN=0, modeNdvi='color';
+let ndviScenes = []; // {date,talhao,dateLabel,values,width,height,sorted,mean,median,min,max,total,cloudPct,areaHa,bounds,source,lo,hi,mode,canvas,ctx,baseImageData}
+let commonRange = null;
+
+function fmtDateBR(d){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d||'')) return d||'';
+  const [y,m,dd] = d.split('-'); return dd+'/'+m+'/'+y;
+}
+function fmtNum(v, dec){ return Number(v).toLocaleString('pt-BR',{minimumFractionDigits:dec,maximumFractionDigits:dec}); }
+function slugify(s){ return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^0-9a-zA-Z_-]+/g,'_').replace(/^_+|_+$/g,'') || 'talhao'; }
+
+function setupDrop(dropId, inputId, nameId, onLoaded){
+  const drop = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  const nameEl = document.getElementById(nameId);
+  drop.addEventListener('dragover', e=>e.preventDefault());
+  drop.addEventListener('drop', e=>{
+    e.preventDefault();
+    if(e.dataTransfer.files[0]){ input.files = e.dataTransfer.files; handleFile(); }
+  });
+  input.addEventListener('change', handleFile);
+  function handleFile(){
+    const f = input.files[0];
+    if(!f) return;
+    nameEl.textContent = f.name;
+    drop.classList.add('filled');
+    onLoaded.onStart && onLoaded.onStart(f.name);
+    const isTiff = /\.tiff?$/i.test(f.name) || f.type === 'image/tiff';
+    if(isTiff){
+      const reader = new FileReader();
+      reader.onload = async (ev)=>{
+        try{
+          const tiff = await GeoTIFF.fromArrayBuffer(ev.target.result);
+          const image = await tiff.getImage();
+          const raster = await image.readRasters();
+          onLoaded(raster[0], image.getWidth(), image.getHeight());
+        }catch(err){ onLoaded.onError && onLoaded.onError(f.name, err); }
+      };
+      reader.readAsArrayBuffer(f);
+    } else {
+      readImageAsGrayBand(f).then(({band,width,height})=> onLoaded(band,width,height))
+        .catch(err=> onLoaded.onError && onLoaded.onError(f.name, err));
+    }
+  }
+}
+
+setupDrop('dropRed','fileRed','nameRed', Object.assign(
+  (band,w,h)=>{ redData=band; widthN=w; heightN=h; checkReady(); },
+  { onStart:(n)=>setText('status','Lendo '+n+'…'), onError:(n,e)=>setText('status','Erro ao ler '+n+': '+e.message, true) }
+));
+setupDrop('dropNir','fileNir','nameNir', Object.assign(
+  (band,w,h)=>{ nirData=band; widthN=w; heightN=h; checkReady(); },
+  { onStart:(n)=>setText('status','Lendo '+n+'…'), onError:(n,e)=>setText('status','Erro ao ler '+n+': '+e.message, true) }
+));
+
+function checkReady(){
+  const ready = redData && nirData;
+  document.getElementById('btnCalc').disabled = !ready;
+  if(ready) setText('status','Bandas carregadas. Pronto para calcular.');
+}
+
+document.getElementById('btnCalc').addEventListener('click', ()=>{
+  if(redData.length !== nirData.length){
+    setText('status', 'As duas bandas têm tamanhos diferentes ('+redData.length+' vs '+nirData.length+'). Use bandas que cubram a mesma área/pixels.', true);
+    return;
+  }
+  setText('status','Calculando NDVI…');
+  setTimeout(addManualScene, 20);
+});
+
+function addManualScene(){
+  const n = redData.length;
+  const values = new Float32Array(n);
+  const valid = [];
+  for(let i=0;i<n;i++){
+    const r = redData[i], nir = nirData[i];
+    const sum = nir + r;
+    if(!(sum > 0)){ values[i] = NaN; continue; }
+    const v = Math.max(-1, Math.min(1, (nir - r) / sum));
+    values[i] = v; valid.push(v);
+  }
+  if(valid.length === 0){ setText('status','Não foi possível calcular: nenhum pixel válido.', true); return; }
+  const date = document.getElementById('dateNdvi').value || '';
+  const talhao = document.getElementById('nameNdviManual').value.trim() || 'Bandas manuais';
+  addSceneToHistory({date, talhao, values, valid, width: widthN, height: heightN, source:'manual'});
+  setText('status', 'Adicionado ao histórico ('+valid.length.toLocaleString('pt-BR')+' pixels válidos). Pode carregar o próximo par.');
+
+  redData=null; nirData=null;
+  document.getElementById('fileRed').value=''; document.getElementById('fileNir').value='';
+  document.getElementById('nameRed').textContent='Toque para escolher o arquivo';
+  document.getElementById('nameNir').textContent='Toque para escolher o arquivo';
+  document.getElementById('dropRed').classList.remove('filled');
+  document.getElementById('dropNir').classList.remove('filled');
+  document.getElementById('btnCalc').disabled = true;
+}
+
+/* Entrada única no histórico (satélite ou manual) */
+function addSceneToHistory(s){
+  const sorted = Float32Array.from(s.valid).sort();
+  let sum=0; for(let i=0;i<sorted.length;i++) sum+=sorted[i];
+  const scene = {
+    date: s.date || '', talhao: s.talhao || '',
+    dateLabel: (s.date ? fmtDateBR(s.date) : 'Sem data') + (s.talhao ? ' · '+s.talhao : ''),
+    values: s.values, width: s.width, height: s.height, sorted,
+    mean: sum/sorted.length, median: percentile(sorted,0.5), min: sorted[0], max: sorted[sorted.length-1],
+    total: sorted.length, cloudPct: s.cloudPct, areaHa: s.areaHa, bounds: s.bounds || null, source: s.source,
+    rgb: s.rgb || null, showRgb: false
+  };
+  // mesma data + mesmo talhão: substitui
+  const dup = ndviScenes.findIndex(p=> p.date && p.date===scene.date && p.talhao===scene.talhao);
+  if(dup>=0) ndviScenes.splice(dup,1);
+  ndviScenes.push(scene);
+  ndviScenes.sort((a,b)=>{
+    if(a.date && b.date) return a.date.localeCompare(b.date) || a.talhao.localeCompare(b.talhao);
+    if(a.date) return -1; if(b.date) return 1; return 0;
+  });
+  renderAllNdviCards();
+  renderNdviComparison();
+}
+
+const zoneDefsNdvi = [
+  {name:'Solo / sem vegetação (<0,2)', lo:-1, hi:0.2, color:'#a89164'},
+  {name:'Vegetação esparsa (0,2–0,4)', lo:0.2, hi:0.4, color:'#decd89'},
+  {name:'Vegetação moderada (0,4–0,6)', lo:0.4, hi:0.6, color:'#a0d278'},
+  {name:'Vegetação densa (>0,6)', lo:0.6, hi:1.01, color:'#468a50'}
+];
+function renderZonesGeneric(valid, zoneDefs, containerId){
+  const counts = zoneDefs.map(()=>0);
+  for(const v of valid){
+    for(let i=0;i<zoneDefs.length;i++){ if(v>=zoneDefs[i].lo && v<zoneDefs[i].hi){ counts[i]++; break; } }
+  }
+  const el = document.getElementById(containerId);
+  el.innerHTML = '';
+  zoneDefs.forEach((z,i)=>{
+    const pct = valid.length ? counts[i]/valid.length*100 : 0;
+    const row = document.createElement('div');
+    row.className='zone-bar';
+    row.innerHTML = `<div class="name">${z.name}</div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${z.color}"></div></div>
+      <div class="pct">${pct.toFixed(1)}%</div>`;
+    el.appendChild(row);
+  });
+}
+
+function currentClipNdvi(){ return parseInt(document.getElementById('stretchNdvi').value,10)/100; }
+function scaleModeNdvi(){ return document.getElementById('scaleNdvi').value; }
+
+function computeCommonRange(clip){
+  const samples=[];
+  ndviScenes.forEach(p=>{
+    const s=p.sorted; const step=Math.max(1,Math.floor(s.length/20000));
+    for(let i=0;i<s.length;i+=step) samples.push(s[i]);
+  });
+  samples.sort((a,b)=>a-b);
+  return [percentile(samples,clip), percentile(samples,1-clip)];
+}
+function rangeForScene(p){
+  const clip = currentClipNdvi(), m = scaleModeNdvi();
+  if(m==='fixed') return [0,1];
+  if(m==='common'){ if(!commonRange) commonRange = computeCommonRange(clip); return commonRange; }
+  return [percentile(p.sorted,clip), percentile(p.sorted,1-clip)];
+}
+
+function computeBaseImageNdvi(idx){
+  const p = ndviScenes[idx];
+  const [lo,hi] = rangeForScene(p);
+  p.lo = lo; p.hi = hi; p.mode = modeNdvi;
+  const range = (hi-lo) || 1e-6;
+  const imgData = p.ctx.createImageData(p.width, p.height);
+  for(let i=0;i<p.values.length;i++){
+    const v = p.values[i];
+    const rgba = isNaN(v) ? [0,0,0,0] : rampColor((v-lo)/range, modeNdvi);
+    imgData.data[i*4]=rgba[0]; imgData.data[i*4+1]=rgba[1]; imgData.data[i*4+2]=rgba[2]; imgData.data[i*4+3]=rgba[3];
+  }
+  p.baseImageData = imgData;
+}
+
+function toggleSceneRgb(idx){
+  const p = ndviScenes[idx];
+  if(!p.rgb || !p.ctx) return;
+  p.showRgb = !p.showRgb;
+  const btn = document.getElementById('btnRgb_'+idx);
+  const note = document.getElementById('rgbNote_'+idx);
+  if(p.showRgb){
+    const id2 = p.ctx.createImageData(p.rgb.width, p.rgb.height);
+    id2.data.set(p.rgb.data);
+    p.ctx.putImageData(id2, 0, 0);
+    if(btn) btn.textContent = '🎨 Ver NDVI';
+    if(note) note.style.display = 'block';
+  } else {
+    p.ctx.putImageData(p.baseImageData, 0, 0);
+    if(btn) btn.textContent = '🛰️ Ver imagem real';
+    if(note) note.style.display = 'none';
+  }
+}
+
+function renderNdviLegend(idx){
+  const p = ndviScenes[idx];
+  const legend = document.getElementById('ndviLegend_'+idx);
+  legend.innerHTML = '';
+  [0,0.25,0.5,0.75,1].forEach(t=>{
+    const [r,g,b] = rampColor(t, p.mode);
+    const val = (p.lo + t*(p.hi-p.lo)).toFixed((p.hi-p.lo)<0.2?3:2);
+    const span = document.createElement('span');
+    span.innerHTML = `<span class="sw" style="background:rgb(${r},${g},${b})"></span>${val}`;
+    legend.appendChild(span);
+  });
+}
+
+function updateScaleNote(){
+  const m = scaleModeNdvi();
+  const notes = {
+    scene: 'Cada data usa a própria faixa de valores: ótimo para achar manchas e falhas dentro do talhão, mas as cores de datas diferentes não significam o mesmo valor.',
+    common: 'Todas as datas usam a mesma faixa: a mesma cor = o mesmo NDVI em qualquer data. É o modo certo para ver o talhão evoluir.',
+    fixed: 'Faixa fixa de 0 a 1 (o contraste não se aplica): comparável entre talhões, safras e relatórios.'
+  };
+  document.getElementById('scaleNote').textContent = notes[m];
+  document.getElementById('stretchRowNdvi').style.opacity = m==='fixed' ? .45 : 1;
+}
+
+function renderAllNdviCards(){
+  commonRange = null;
+  const has = ndviScenes.length > 0;
+  document.getElementById('results').style.display = has ? 'block' : 'none';
+  document.getElementById('ndviEmpty').style.display = has ? 'none' : 'block';
+  const container = document.getElementById('ndviCardsContainer');
+  container.innerHTML = ndviScenes.map((p,idx)=>{
+    const extra = [];
+    if(p.source==='sat') extra.push('Sentinel-2');
+    if(p.cloudPct!=null) extra.push('☁️ '+fmtNum(p.cloudPct,0)+'% do talhão coberto por nuvem');
+    if(p.areaHa!=null) extra.push(fmtNum(p.areaHa,1)+' ha');
+    return `
+    <div class="card ndvi-scene-card">
+      <div class="scene-head">
+        <h3>📅 ${escapeHtml(p.dateLabel)}</h3>
+        <div class="scene-actions">
+          ${p.rgb ? `<button data-act="rgbtoggle" data-idx="${idx}" id="btnRgb_${idx}">🛰️ Ver imagem real</button>` : ''}
+          <button data-act="export" data-idx="${idx}">📤 Exportar imagem</button>
+          ${p.bounds ? `<button data-act="map" data-idx="${idx}">🗺️ Ver no mapa</button>` : ''}
+          <button data-act="remove" data-idx="${idx}" class="danger">🗑️</button>
+        </div>
+      </div>
+      ${extra.length ? `<p class="note" style="margin:-4px 0 10px;">${escapeHtml(extra.join(' · '))}</p>` : ''}
+      <div class="stat-row">
+        <div class="stat"><div class="v">${p.mean.toFixed(3)}</div><div class="k">NDVI médio</div></div>
+        <div class="stat"><div class="v">${p.median.toFixed(3)}</div><div class="k">Mediana</div></div>
+        <div class="stat"><div class="v">${p.min.toFixed(3)}</div><div class="k">Mínimo</div></div>
+        <div class="stat"><div class="v">${p.max.toFixed(3)}</div><div class="k">Máximo</div></div>
+      </div>
+      <div class="canvas-wrap" style="margin-top:4px;">
+        <button type="button" class="btn-ampliar" data-amp="${idx}">🔍 Ampliar</button>
+        <canvas class="ndvi-px" id="ndviCanvas_${idx}"></canvas>
+      </div>
+      <p class="note" id="rgbNote_${idx}" style="display:none;margin:4px 0 0;">Imagem real do mesmo satélite (Sentinel-2), recortada no talhão — compare com o NDVI acima para ver se a cor "verde a olho" bate com a cobertura real vista de 10 m de altura (solo entre linhas aparece em tom de terra).</p>
+      <div class="legend" id="ndviLegend_${idx}"></div>
+      <h2 style="margin-top:10px;">Zonas de vegetação (NDVI)</h2>
+      <div class="zones" id="ndviZones_${idx}"></div>
+    </div>`;
+  }).join('');
+  ndviScenes.forEach((p,idx)=>{
+    const canvas = document.getElementById('ndviCanvas_'+idx);
+    canvas.width = p.width; canvas.height = p.height;
+    p.canvas = canvas; p.ctx = canvas.getContext('2d');
+    computeBaseImageNdvi(idx);
+    p.showRgb = false;
+    p.ctx.putImageData(p.baseImageData, 0, 0);
+    renderZonesGeneric(p.sorted, zoneDefsNdvi, 'ndviZones_'+idx);
+    renderNdviLegend(idx);
+  });
+  container.querySelectorAll('button[data-act]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const idx = parseInt(btn.dataset.idx,10);
+      if(btn.dataset.act==='export') exportNdviScene(idx);
+      if(btn.dataset.act==='map') showSceneOnMap(idx);
+      if(btn.dataset.act==='rgbtoggle') toggleSceneRgb(idx);
+      if(btn.dataset.act==='remove'){
+        ndviScenes.splice(idx,1);
+        renderAllNdviCards();
+        renderNdviComparison();
+      }
+    });
+  });
+  container.querySelectorAll('button[data-amp]').forEach(btn=>{
+    btn.addEventListener('click', ()=> openLightbox('ndvi', parseInt(btn.dataset.amp,10)));
+  });
+  updateScaleNote();
+}
+
+function redrawAllNdviForModeOrContrast(){
+  commonRange = null;
+  ndviScenes.forEach((p,idx)=>{
+    computeBaseImageNdvi(idx);
+    if(!p.showRgb) p.ctx.putImageData(p.baseImageData, 0, 0);
+    renderNdviLegend(idx);
+  });
+  updateScaleNote();
+  if(lbKind==='ndvi' && document.getElementById('lightbox').classList.contains('open')) renderLightbox();
+  if(typeof refreshOverlayImage === 'function') refreshOverlayImage();
+}
+
+document.getElementById('stretchNdvi').addEventListener('input', ()=>{
+  document.getElementById('stretchNdviVal').textContent = document.getElementById('stretchNdvi').value+'%';
+  if(ndviScenes.length) redrawAllNdviForModeOrContrast();
+});
+document.getElementById('scaleNdvi').addEventListener('change', ()=>{ if(ndviScenes.length) redrawAllNdviForModeOrContrast(); else updateScaleNote(); });
+document.getElementById('modeColorNdvi').addEventListener('click', ()=>{
+  modeNdvi='color';
+  document.getElementById('modeColorNdvi').classList.add('active');
+  document.getElementById('modeGrayNdvi').classList.remove('active');
+  if(ndviScenes.length) redrawAllNdviForModeOrContrast();
+});
+document.getElementById('modeGrayNdvi').addEventListener('click', ()=>{
+  modeNdvi='gray';
+  document.getElementById('modeGrayNdvi').classList.add('active');
+  document.getElementById('modeColorNdvi').classList.remove('active');
+  if(ndviScenes.length) redrawAllNdviForModeOrContrast();
+});
+
+const talhaoColors = ['#2d6a4f','#c0392b','#1f6fb2','#b7791f','#7b3fa0','#16867a'];
+function talhaoGroups(){
+  const names = [];
+  ndviScenes.forEach(p=>{ if(!names.includes(p.talhao)) names.push(p.talhao); });
+  return names;
+}
+
+function renderNdviComparison(){
+  const el = document.getElementById('ndviComparisonTable');
+  if(!ndviScenes.length){ el.innerHTML=''; document.getElementById('evoLegend').innerHTML=''; drawEvoChart(); return; }
+  const names = talhaoGroups();
+  let html = '';
+  names.forEach(nm=>{
+    const list = ndviScenes.filter(p=>p.talhao===nm);
+    if(names.length>1) html += `<h3 style="margin:10px 0 6px;font-size:.92rem;color:var(--green-900);">${escapeHtml(nm||'Sem nome')}</h3>`;
+    list.forEach((p,i)=>{
+      const pct = Math.max(0, Math.min(100, p.mean*100));
+      const delta = i>0 ? (p.mean - list[i-1].mean) : null;
+      const deltaTxt = delta===null ? 'Primeira data' : (delta>=0?'▲ +':'▼ ')+delta.toFixed(3)+' em relação à data anterior';
+      html += `<div class="zone-bar">
+        <div class="name">${escapeHtml(p.date ? fmtDateBR(p.date) : 'Sem data')}</div>
+        <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:#468a50"></div></div>
+        <div class="pct">${p.mean.toFixed(3)}</div>
+      </div>
+      <div style="margin:-2px 0 6px;font-size:.78rem;color:${delta!==null && delta < -0.05 ? '#c0392b' : 'var(--muted)'};">${deltaTxt}</div>`;
+    });
+  });
+  el.innerHTML = html;
+  document.getElementById('evoLegend').innerHTML = names.length>1 ? names.map((nm,i)=>`<span><span class="sw" style="background:${talhaoColors[i%talhaoColors.length]}"></span>${escapeHtml(nm||'Sem nome')}</span>`).join('') : '';
+  drawEvoChart();
+}
+
+function drawEvoChart(){
+  const canvas = document.getElementById('evoChart');
+  if(!canvas) return;
+  const w = canvas.clientWidth || 400, h = 170;
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,w,h);
+  const dated = ndviScenes.filter(p=>p.date);
+  if(!dated.length) return;
+  const padL = 38, padB = 26, padT = 10, padR = 14;
+  const t0 = Date.parse(dated[0].date), t1 = Date.parse(dated[dated.length-1].date);
+  const tr = (t1-t0) || 1;
+  const vals = dated.map(p=>p.mean);
+  const minV = Math.max(-1, Math.floor((Math.min(...vals)-0.05)*10)/10), maxV = Math.min(1, Math.ceil((Math.max(...vals)+0.05)*10)/10);
+  const vr = (maxV-minV) || 0.1;
+  const xAt = (d)=> dated.length>1 ? padL + ((Date.parse(d)-t0)/tr)*(w-padL-padR) : (w+padL)/2;
+  const yAt = (v)=> padT + (1-(v-minV)/vr)*(h-padT-padB);
+  ctx.font = '11px sans-serif'; ctx.fillStyle = '#6b7d72'; ctx.strokeStyle = '#e3ece6'; ctx.lineWidth = 1;
+  for(let k=0;k<=4;k++){
+    const v = minV + vr*k/4, y = yAt(v);
+    ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke();
+    ctx.fillText(v.toFixed(2), 2, y+4);
+  }
+  ctx.fillText(fmtDateBR(dated[0].date), padL, h-8);
+  if(dated.length>1){ const lbl = fmtDateBR(dated[dated.length-1].date); ctx.fillText(lbl, w-padR-ctx.measureText(lbl).width, h-8); }
+  talhaoGroups().forEach((nm,gi)=>{
+    const list = dated.filter(p=>p.talhao===nm);
+    if(!list.length) return;
+    const col = talhaoColors[gi%talhaoColors.length];
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+    list.forEach((p,i)=>{ const x=xAt(p.date), y=yAt(p.mean); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    ctx.stroke();
+    ctx.fillStyle = col;
+    list.forEach(p=>{ ctx.beginPath(); ctx.arc(xAt(p.date), yAt(p.mean), 3.5, 0, Math.PI*2); ctx.fill(); });
+  });
+}
+
+/* ---------- exportar imagem com cabeçalho, legenda e assinatura ---------- */
+const SIG_KEY = 'ndvi_assinatura_v1';
+(function(){
+  const el = document.getElementById('sigInput');
+  let v = null; try{ v = localStorage.getItem(SIG_KEY); }catch(e){}
+  el.value = v != null ? v : 'Eng. Agrônomo Me. Braiam Heine de Assis · (64) 99695-6175';
+  el.addEventListener('input', ()=>{ try{ localStorage.setItem(SIG_KEY, el.value); }catch(e){} });
+})();
+
+function buildExportCanvas(item, opts){
+  const src = item.canvas, w = item.width, h = item.height;
+  let s = Math.max(1, Math.floor(900 / Math.max(w,h)));
+  s = Math.min(s, 14);
+  let iw = w*s, ih = h*s;
+  if(Math.max(iw,ih) > 2000){ const f = 2000/Math.max(iw,ih); iw = Math.round(iw*f); ih = Math.round(ih*f); }
+  const W = Math.max(iw, 720) + 48;
+  const headH = 104, legH = 86, footH = 36;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = headH + ih + legH + footH;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0,0,c.width,c.height);
+  g.fillStyle = '#1b4332'; g.font = 'bold 26px sans-serif'; g.fillText(opts.title, 24, 40);
+  g.fillStyle = '#44574b'; g.font = '16px sans-serif';
+  g.fillText(opts.sub, 24, 68);
+  g.fillText(opts.stats, 24, 92);
+  const ix = Math.round((W-iw)/2), iy = headH;
+  g.fillStyle = '#eef3ef'; g.fillRect(ix, iy, iw, ih);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(src, ix, iy, iw, ih);
+  const mode = opts.mode || item.mode;
+  const ly = iy + ih + 20, lw = Math.min(560, W-48), lx = 24;
+  for(let i=0;i<lw;i++){ const [r,gg,b] = rampColor(i/(lw-1), mode); g.fillStyle = `rgb(${r},${gg},${b})`; g.fillRect(lx+i, ly, 1, 16); }
+  g.strokeStyle = '#999'; g.lineWidth = 1; g.strokeRect(lx+.5, ly+.5, lw-1, 15);
+  g.fillStyle = '#333'; g.font = '13px sans-serif';
+  [0,0.25,0.5,0.75,1].forEach(t=>{
+    const v = (item.lo + t*(item.hi-item.lo)).toFixed((item.hi-item.lo)<0.2?3:2).replace('.',',');
+    g.textAlign = t===0 ? 'left' : (t===1 ? 'right' : 'center');
+    g.fillText(v, lx + t*lw, ly+34);
+  });
+  g.textAlign = 'left';
+  g.fillStyle = '#555'; g.fillText(opts.legendNote || '', lx, ly+56);
+  g.fillStyle = '#6b7d72';
+  const sig = getSignature();
+  g.fillText((sig ? sig+'  ·  ' : '') + 'Gerado em '+new Date().toLocaleDateString('pt-BR'), 24, c.height-14);
+  return c;
+}
+function getSignature(){ const el = document.getElementById('sigInput'); return el ? el.value.trim() : ''; }
+
+function ndviExportOpts(p){
+  const scaleTxt = {scene:'escala por data', common:'escala comum entre datas', fixed:'escala fixa 0–1'}[scaleModeNdvi()];
+  const sub = [p.date ? 'Data: '+fmtDateBR(p.date) : null, p.source==='sat' ? 'Sentinel-2 (10 m)' : null,
+               p.areaHa!=null ? fmtNum(p.areaHa,1)+' ha' : null, p.cloudPct!=null ? 'nuvem no talhão: '+fmtNum(p.cloudPct,0)+'%' : null].filter(Boolean).join('  ·  ');
+  const stats = 'NDVI médio '+fmtNum(p.mean,3)+'  ·  mediana '+fmtNum(p.median,3)+'  ·  mín '+fmtNum(p.min,3)+'  ·  máx '+fmtNum(p.max,3);
+  const legendNote = (p.mode==='gray' ? 'Escuro = menos vegetação · claro = mais vegetação' : 'Cinza/marrom = menos vegetação · verde-escuro = mais vegetação') + '  ·  ' + scaleTxt;
+  return { title: 'NDVI — '+(p.talhao || 'Área'), sub, stats, legendNote };
+}
+
+async function exportNdviScene(idx){
+  const p = ndviScenes[idx];
+  const c = buildExportCanvas(p, ndviExportOpts(p));
+  const blob = await new Promise(res=>c.toBlob(res,'image/png'));
+  if(blob) await saveFile('NDVI_'+slugify(p.talhao)+'_'+(p.date||'sem-data')+'.png', blob, 'statusExport');
+  setText('statusExport', 'Imagem de '+p.dateLabel+' exportada.');
+}
+
+document.getElementById('btnExportAll').addEventListener('click', async ()=>{
+  if(!ndviScenes.length) return;
+  const btn = document.getElementById('btnExportAll'); btn.disabled = true;
+  try{
+    for(let i=0;i<ndviScenes.length;i++){
+      setText('statusExport', 'Exportando '+(i+1)+' de '+ndviScenes.length+'…');
+      const p = ndviScenes[i];
+      const c = buildExportCanvas(p, ndviExportOpts(p));
+      const blob = await new Promise(res=>c.toBlob(res,'image/png'));
+      if(blob) await saveFile('NDVI_'+slugify(p.talhao)+'_'+(p.date||'sem-data')+'.png', blob, 'statusExport');
+      await new Promise(r=>setTimeout(r, 450));
+    }
+    setText('statusExport', ndviScenes.length+' imagem(ns) exportada(s).');
+  } finally { btn.disabled = false; }
+});
+
+document.getElementById('btnDlCsv').addEventListener('click', ()=>{
+  if(!ndviScenes.length) return;
+  let csv = 'talhao,data,ndvi_medio,ndvi_mediana,ndvi_min,ndvi_max,pixels_validos,nuvem_no_talhao_pct,area_ha,fonte\n';
+  ndviScenes.forEach(p=>{
+    csv += `"${String(p.talhao).replace(/"/g,'""')}",${p.date},${p.mean.toFixed(4)},${p.median.toFixed(4)},${p.min.toFixed(4)},${p.max.toFixed(4)},${p.total},${p.cloudPct!=null?p.cloudPct.toFixed(1):''},${p.areaHa!=null?p.areaHa.toFixed(2):''},${p.source||''}\n`;
+  });
+  saveFile('historico_ndvi.csv', csv, 'statusExport');
+});
+document.getElementById('btnClearHist').addEventListener('click', ()=>{
+  if(!ndviScenes.length) return;
+  ndviScenes = [];
+  renderAllNdviCards();
+  renderNdviComparison();
+  setText('statusExport','Histórico limpo.');
+});
+updateScaleNote();
+renderAllNdviCards();
+
+/* =========================================================
+   ABA FOTO COMUM (VARI) — várias fotos + seleção de áreas (ROIs)
+   ========================================================= */
+let variPhotos = []; // cada item: {name,values,width,height,sorted,mean,median,min,max,total,rois,canvas,ctx,baseImageData,lo,hi,mode}
+let modeVari = 'color';
+const roiColors = ['#ff595e','#1982c4','#ffca3a','#8ac926','#6a4c93','#e85d75'];
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function variInterpret(v){
+  if(isNaN(v)) return {label:'Sem dado', bg:'#e2e2e2', fg:'#555'};
+  if(v < 0) return {label:'Solo / vegetação escassa', bg:'#a89164', fg:'#fff'};
+  if(v < 0.10) return {label:'Verde baixo', bg:'#decd89', fg:'#5c4a12'};
+  if(v < 0.25) return {label:'Verde médio', bg:'#a0d278', fg:'#1b4332'};
+  return {label:'Verde alto', bg:'#468a50', fg:'#fff'};
+}
+function interpTag(v){
+  const it = variInterpret(v);
+  return `<span class="interp-tag" style="background:${it.bg};color:${it.fg}">${it.label}</span>`;
+}
+
+(function(){
+  const drop = document.getElementById('dropRgb');
+  const input = document.getElementById('fileRgb');
+  const nameEl = document.getElementById('nameRgb');
+  drop.addEventListener('click', ()=> input.click());
+  drop.addEventListener('dragover', e=>e.preventDefault());
+  drop.addEventListener('drop', e=>{ e.preventDefault(); if(e.dataTransfer.files.length){ input.files=e.dataTransfer.files; handle(); } });
+  input.addEventListener('change', handle);
+  function handle(){
+    const files = input.files;
+    if(!files.length) return;
+    nameEl.textContent = files.length===1 ? files[0].name : files.length+' fotos selecionadas';
+    drop.classList.add('filled');
+    document.getElementById('btnCalcVari').disabled = false;
+    setText('statusVari', files.length+' foto(s) carregada(s). Pronto para calcular.');
+  }
+})();
+
+document.getElementById('btnCalcVari').addEventListener('click', async ()=>{
+  const files = Array.from(document.getElementById('fileRgb').files);
+  if(!files.length) return;
+  setText('statusVari','Lendo e calculando '+files.length+' foto(s)…');
+  variPhotos = [];
+  document.getElementById('variCardsContainer').innerHTML = '';
+  let erros = 0;
+  for(const f of files){
+    try{
+      const {R,G,B,width,height} = await readImageRGB(f);
+      const n = R.length;
+      const values = new Float32Array(n);
+      const valid = [];
+      let masked = 0;
+      for(let i=0;i<n;i++){
+        const r=R[i], g=G[i], b=B[i];
+        const denom = g+r-b;
+        // pixels instáveis: sombra muito escura, cor estourada (brilho/reflexo) ou denominador quase zero
+        if(r+g+b < 45 || r>=250 || g>=250 || b>=250 || Math.abs(denom) < 15){ values[i]=NaN; masked++; continue; }
+        let v = (g-r)/denom;
+        v = Math.max(-1, Math.min(1, v));
+        values[i] = v;
+        valid.push(v);
+      }
+      if(!valid.length){ erros++; continue; }
+      const sorted = valid.slice().sort((a,b)=>a-b);
+      const mean = valid.reduce((a,b)=>a+b,0)/valid.length;
+      const median = percentile(sorted, 0.5);
+      variPhotos.push({
+        name: f.name, values, width, height, sorted,
+        mean, median, min: sorted[0], max: sorted[sorted.length-1], total: valid.length,
+        rois: [], masked, maskedPct: masked/n*100
+      });
+    }catch(err){ erros++; }
+  }
+  if(!variPhotos.length){ setText('statusVari','Não foi possível calcular nenhuma das fotos.', true); return; }
+  document.getElementById('resultsVari').style.display='block';
+  renderAllPhotoCards();
+  renderComparisonTable();
+  setText('statusVari', variPhotos.length+' foto(s) calculada(s)'+(erros?' ('+erros+' com erro)':'')+'.');
+});
+
+function renderAllPhotoCards(){
+  const container = document.getElementById('variCardsContainer');
+  container.innerHTML = variPhotos.map((p,idx)=>`
+    <div class="card">
+      <h2>${escapeHtml(p.name)}</h2>
+      <div class="stat-row">
+        <div class="stat"><div class="v">${p.mean.toFixed(3)}</div><div class="k">Médio</div></div>
+        <div class="stat"><div class="v">${p.median.toFixed(3)}</div><div class="k">Mediana</div></div>
+        <div class="stat"><div class="v">${p.min.toFixed(3)}</div><div class="k">Mínimo</div></div>
+        <div class="stat"><div class="v">${p.max.toFixed(3)}</div><div class="k">Máximo</div></div>
+      </div>
+      <div>Cobertura verde (mediana): ${interpTag(p.median)}</div>
+      <p class="note" style="margin:6px 0 0;" id="variWhole_${idx}">${wholeLine(p)}</p>
+      <div class="canvas-wrap" style="margin-top:10px;">
+        <button type="button" class="btn-ampliar" data-amp="${idx}">🔍 Ampliar</button>
+        <canvas class="roi-canvas" id="variCanvas_${idx}" style="touch-action:none;"></canvas>
+      </div>
+      <div class="legend" id="variLegend_${idx}"></div>
+      <p class="note">Arraste sobre o mapa acima para marcar uma área (ex: uma fileira) — marque mais de uma para comparar entre si.</p>
+      <div class="grid-tools" style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <label style="font-size:.85rem;display:flex;align-items:center;gap:4px;">Linhas <input type="number" min="1" max="30" value="4" id="gridRows_${idx}" style="width:52px;"></label>
+        <label style="font-size:.85rem;display:flex;align-items:center;gap:4px;">Colunas <input type="number" min="1" max="30" value="5" id="gridCols_${idx}" style="width:52px;"></label>
+        <button class="primary" data-act="grid" data-idx="${idx}">▦ Dividir em grade</button>
+      </div>
+      <p class="note" style="margin:4px 0 0;">Dica: arraste no mapa para marcar o contorno do experimento e depois clique em "Dividir em grade" — ela reparte só essa área em linhas × colunas iguais (ex: 4 blocos × 5 tratamentos). Sem área marcada, divide a foto inteira.</p>
+      <div class="zones" id="variRoiList_${idx}"></div>
+      <div class="dl">
+        <button class="primary" data-act="clear" data-idx="${idx}">🗑️ Limpar seleções</button>
+        <button class="primary" data-act="dlmap" data-idx="${idx}">⬇️ Mapa (PNG)</button>
+        <button class="primary" data-act="dlcsv" data-idx="${idx}">⬇️ CSV das parcelas</button>
+      </div>
+    </div>
+  `).join('');
+  variPhotos.forEach((p,idx)=>{ initPhotoCanvas(idx); attachRoiDrawing(idx); });
+  container.querySelectorAll('button[data-act]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const idx = parseInt(btn.dataset.idx,10);
+      if(btn.dataset.act==='clear'){ variPhotos[idx].rois=[]; variPhotos[idx].gridRows=null; variPhotos[idx].gridCols=null; redrawPhotoCanvas(idx); renderRoiList(idx); renderComparisonTable(); }
+      if(btn.dataset.act==='dlmap'){ downloadPhotoMap(idx); }
+      if(btn.dataset.act==='grid'){ applyGrid(idx); }
+      if(btn.dataset.act==='dlcsv'){ downloadGridCsv(idx); }
+    });
+  });
+  container.querySelectorAll('button[data-amp]').forEach(btn=>{
+    btn.addEventListener('click', ()=> openLightbox('vari', parseInt(btn.dataset.amp,10)));
+  });
+}
+
+function currentClipAndMode(){
+  return { clip: parseInt(document.getElementById('stretchVari').value,10)/100, mode: modeVari };
+}
+
+const HL_COLOR = [236,64,160,255];
+function thrVari(){ return parseFloat(document.getElementById('thrVari').value); }
+function computeBaseImage(idx){
+  const p = variPhotos[idx];
+  const {clip, mode} = currentClipAndMode();
+  const thr = thrVari(), hl = document.getElementById('hlVari').checked;
+  const lo = percentile(p.sorted, clip);
+  const hi = percentile(p.sorted, 1-clip);
+  p.lo = lo; p.hi = hi; p.mode = mode;
+  const range = (hi-lo) || 1e-6;
+  const imgData = p.ctx.createImageData(p.width, p.height);
+  for(let i=0;i<p.values.length;i++){
+    const v = p.values[i];
+    const rgba = isNaN(v) ? [255,255,255,0] : (hl && v < thr ? HL_COLOR : rampColor((v-lo)/range, mode));
+    imgData.data[i*4]=rgba[0]; imgData.data[i*4+1]=rgba[1]; imgData.data[i*4+2]=rgba[2]; imgData.data[i*4+3]=rgba[3];
+  }
+  p.baseImageData = imgData;
+}
+
+function initPhotoCanvas(idx){
+  const p = variPhotos[idx];
+  const canvas = document.getElementById('variCanvas_'+idx);
+  canvas.width = p.width; canvas.height = p.height;
+  p.canvas = canvas; p.ctx = canvas.getContext('2d');
+  computeBaseImage(idx);
+  redrawPhotoCanvas(idx);
+  renderLegend(idx);
+  renderRoiList(idx);
+}
+
+function redrawPhotoCanvas(idx, dragRect){
+  const p = variPhotos[idx];
+  p.ctx.putImageData(p.baseImageData, 0, 0);
+  const lw = Math.max(2, Math.round(p.width*0.004));
+  const isGrid = !!(p.gridRows && p.gridCols);
+  if(isGrid){
+    const glw = Math.max(1.5, Math.round(p.width*0.0018));
+    p.ctx.strokeStyle = '#ff3b3b';
+    p.ctx.lineWidth = glw;
+    p.rois.forEach(r=>{ p.ctx.strokeRect(r.x0, r.y0, r.x1-r.x0, r.y1-r.y0); });
+    p.ctx.font = Math.max(12, Math.round(p.width*0.015))+'px sans-serif';
+    p.rois.forEach(r=>{
+      const label = r.label || '';
+      if(!label) return;
+      const tx = r.x0+4, ty = Math.max(14, r.y0+16);
+      const tw = p.ctx.measureText(label).width;
+      p.ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      p.ctx.fillRect(tx-2, ty-12, tw+4, 15);
+      p.ctx.fillStyle = '#ffffff';
+      p.ctx.fillText(label, tx, ty);
+    });
+  } else {
+    p.rois.forEach((r,i)=>{
+      p.ctx.strokeStyle = roiColors[i%roiColors.length];
+      p.ctx.lineWidth = lw;
+      p.ctx.strokeRect(r.x0, r.y0, r.x1-r.x0, r.y1-r.y0);
+      p.ctx.fillStyle = roiColors[i%roiColors.length];
+      p.ctx.font = Math.max(14, Math.round(p.width*0.025))+'px sans-serif';
+      p.ctx.fillText('Área '+(i+1), r.x0+4, Math.max(16, r.y0+18));
+    });
+  }
+  if(dragRect){
+    p.ctx.save();
+    p.ctx.strokeStyle = '#1b4332';
+    p.ctx.setLineDash([8,5]);
+    p.ctx.lineWidth = lw;
+    p.ctx.strokeRect(dragRect.x0, dragRect.y0, dragRect.x1-dragRect.x0, dragRect.y1-dragRect.y0);
+    p.ctx.restore();
+  }
+}
+
+function attachRoiDrawing(idx){
+  const p = variPhotos[idx];
+  const canvas = p.canvas;
+  let dragging=false, start=null;
+  function toCanvasCoords(e){
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width/rect.width, scaleY = canvas.height/rect.height;
+    return { x:(e.clientX-rect.left)*scaleX, y:(e.clientY-rect.top)*scaleY };
+  }
+  canvas.addEventListener('pointerdown', (e)=>{
+    e.preventDefault();
+    try{ canvas.setPointerCapture(e.pointerId); }catch(err){}
+    dragging = true;
+    start = toCanvasCoords(e);
+  });
+  canvas.addEventListener('pointermove', (e)=>{
+    if(!dragging) return;
+    const cur = toCanvasCoords(e);
+    redrawPhotoCanvas(idx, { x0:Math.min(start.x,cur.x), y0:Math.min(start.y,cur.y), x1:Math.max(start.x,cur.x), y1:Math.max(start.y,cur.y) });
+  });
+  canvas.addEventListener('pointerup', (e)=>{
+    if(!dragging) return;
+    dragging = false;
+    const cur = toCanvasCoords(e);
+    const x0 = Math.max(0, Math.min(start.x,cur.x)), y0 = Math.max(0, Math.min(start.y,cur.y));
+    const x1 = Math.min(p.width, Math.max(start.x,cur.x)), y1 = Math.min(p.height, Math.max(start.y,cur.y));
+    if((x1-x0) < 6 || (y1-y0) < 6){ redrawPhotoCanvas(idx); return; }
+    const stats = roiStats(p, x0,y0,x1,y1);
+    p.rois.push(Object.assign({x0,y0,x1,y1}, stats));
+    redrawPhotoCanvas(idx);
+    renderRoiList(idx);
+    renderComparisonTable();
+  });
+  canvas.addEventListener('pointercancel', ()=>{ dragging=false; redrawPhotoCanvas(idx); });
+}
+
+function applyGrid(idx){
+  const p = variPhotos[idx];
+  const rowsN = Math.max(1, Math.min(30, parseInt(document.getElementById('gridRows_'+idx).value,10)||1));
+  const colsN = Math.max(1, Math.min(30, parseInt(document.getElementById('gridCols_'+idx).value,10)||1));
+  const nonGridRois = p.gridRows ? [] : p.rois;
+  const base = (nonGridRois.length===1) ? nonGridRois[0] : {x0:0,y0:0,x1:p.width,y1:p.height};
+  const newRois = [];
+  for(let r=0;r<rowsN;r++){
+    for(let c=0;c<colsN;c++){
+      const x0 = base.x0 + (base.x1-base.x0)*c/colsN;
+      const x1 = base.x0 + (base.x1-base.x0)*(c+1)/colsN;
+      const y0 = base.y0 + (base.y1-base.y0)*r/rowsN;
+      const y1 = base.y0 + (base.y1-base.y0)*(r+1)/rowsN;
+      const stats = roiStats(p, x0,y0,x1,y1);
+      newRois.push(Object.assign({x0,y0,x1,y1,label:(r+1)+'.'+(c+1),row:r+1,col:c+1}, stats));
+    }
+  }
+  p.rois = newRois;
+  p.gridRows = rowsN; p.gridCols = colsN;
+  redrawPhotoCanvas(idx);
+  renderRoiList(idx);
+  renderComparisonTable();
+}
+
+function downloadGridCsv(idx){
+  const p = variPhotos[idx];
+  if(!p.rois.length){ return; }
+  const thr = thrVari();
+  const header = ['parcela','linha','coluna','media','mediana','p10','cv_pct','pct_abaixo_limite_'+thr.toFixed(2),'n_pixels'];
+  const rows = p.rois.map((r,i)=>[
+    r.label || ('Area'+(i+1)),
+    r.row!=null ? r.row : '',
+    r.col!=null ? r.col : '',
+    isNaN(r.mean)?'':r.mean.toFixed(4),
+    isNaN(r.median)?'':r.median.toFixed(4),
+    isNaN(r.p10)?'':r.p10.toFixed(4),
+    isNaN(r.cv)?'':r.cv.toFixed(1),
+    isNaN(r.below)?'':r.below.toFixed(1),
+    r.count
+  ]);
+  const csv = [header.join(';')].concat(rows.map(r=>r.join(';'))).join('\n');
+  const blob = new Blob(['﻿'+csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (p.name.replace(/\.[^.]+$/, '')||'foto')+'_parcelas.csv';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function statsOfValues(arr, thr){
+  const n = arr.length;
+  if(!n) return {mean:NaN, median:NaN, sd:NaN, cv:NaN, below:NaN, p10:NaN, count:0};
+  const s = Float32Array.from(arr).sort();
+  let sum=0, below=0; for(let i=0;i<n;i++){ sum+=s[i]; if(s[i]<thr) below++; }
+  const mean = sum/n;
+  let sq=0; for(let i=0;i<n;i++){ const d=s[i]-mean; sq+=d*d; }
+  const sd = Math.sqrt(sq/n);
+  return {mean, median: percentile(s,0.5), p10: percentile(s,0.1), sd, cv: Math.abs(mean)>1e-6 ? sd/Math.abs(mean)*100 : NaN, below: below/n*100, count:n};
+}
+function roiStats(p, x0,y0,x1,y1){
+  const xi0=Math.max(0,Math.floor(x0)), yi0=Math.max(0,Math.floor(y0)), xi1=Math.min(p.width,Math.ceil(x1)), yi1=Math.min(p.height,Math.ceil(y1));
+  const arr=[]; let masked=0;
+  for(let y=yi0;y<yi1;y++){
+    const rowBase = y*p.width;
+    for(let x=xi0;x<xi1;x++){
+      const v = p.values[rowBase+x];
+      if(isNaN(v)) masked++; else arr.push(v);
+    }
+  }
+  const st = statsOfValues(arr, thrVari());
+  st.masked = masked;
+  return st;
+}
+function refreshRoiStats(){
+  variPhotos.forEach((p,idx)=>{
+    p.whole = statsOfValues(p.sorted, thrVari());
+    p.rois.forEach(r=> Object.assign(r, roiStats(p, r.x0, r.y0, r.x1, r.y1)));
+    const el = document.getElementById('variWhole_'+idx);
+    if(el) el.innerHTML = wholeLine(p);
+    renderRoiList(idx);
+  });
+  renderComparisonTable();
+}
+function fmtPct(v){ return isNaN(v) ? '—' : fmtNum(v,1)+'%'; }
+function wholeLine(p){
+  if(!p.whole) p.whole = statsOfValues(p.sorted, thrVari());
+  const w = p.whole;
+  return 'Foto inteira: <b>'+fmtPct(w.below)+'</b> abaixo do limite · uniformidade (CV) '+fmtPct(w.cv)
+    + (p.maskedPct > 0.5 ? ' · '+fmtNum(p.maskedPct,1)+'% dos pixels ignorados (sombra/reflexo)' : '');
+}
+
+function renderRoiList(idx){
+  const p = variPhotos[idx];
+  const el = document.getElementById('variRoiList_'+idx);
+  if(!p.rois.length){ el.innerHTML = '<p class="note" style="margin:0;">Nenhuma área marcada ainda nesta foto.</p>'; return; }
+  const thr = thrVari();
+  el.innerHTML = p.rois.map((r,i)=>{
+    const col = roiColors[i%roiColors.length];
+    return `<div class="roi-row">
+      <div class="roi-title"><span class="sw" style="background:${col}"></span>${r.label ? 'Parcela '+r.label : 'Área '+(i+1)} ${interpTag(r.median)}</div>
+      <div class="roi-grid">
+        <div><b>${fmtPct(r.below)}</b><span>abaixo de ${fmtNum(thr,2)}</span></div>
+        <div><b>${isNaN(r.median)?'—':fmtNum(r.median,3)}</b><span>mediana</span></div>
+        <div><b>${isNaN(r.p10)?'—':fmtNum(r.p10,3)}</b><span>10% piores</span></div>
+        <div><b>${fmtPct(r.cv)}</b><span>variação (CV)</span></div>
+      </div>
+      <div class="bar-bg" title="% abaixo do limite"><div class="bar-fill" style="width:${isNaN(r.below)?0:Math.min(100,r.below)}%;background:#ec40a0"></div></div>
+    </div>`;
+  }).join('');
+  if(p.rois.length >= 2){
+    const a = p.rois[0];
+    const lines = [];
+    for(let i=1;i<p.rois.length;i++){
+      const b = p.rois[i];
+      const dBelow = b.below - a.below, dMed = b.median - a.median;
+      let txt = 'Área '+(i+1)+' × Área 1: ';
+      txt += (Math.abs(dBelow) < 1 ? 'mesma % de falha' : (dBelow>0 ? '+' : '−')+fmtNum(Math.abs(dBelow),1)+' p.p. de área abaixo do limite');
+      txt += ' · mediana '+(dMed>=0?'+':'−')+fmtNum(Math.abs(dMed),3);
+      lines.push(txt);
+    }
+    const medClose = p.rois.every(r=>Math.abs(r.median - a.median) < 0.03);
+    const belowClose = p.rois.every(r=>Math.abs(r.below - a.below) < 3);
+    let tip = '';
+    if(medClose && belowClose) tip = 'Os números estão parecidos porque <b>as duas áreas têm pixels baixos</b>, por motivos diferentes — veja em rosa o que puxou cada uma (mancha, rodado, carreador, solo). Para comparar só a lavoura, desenhe as áreas entre os rodados.';
+    else if(medClose) tip = 'As medianas são parecidas porque o verde do dossel fechado satura. A diferença real entre as áreas está na <b>% abaixo do limite</b>.';
+    el.innerHTML += '<p class="note" style="margin:8px 0 0;">'+lines.join('<br>')+'</p>'
+      + (tip ? '<p class="note" style="margin:6px 0 0;">'+tip+'</p>' : '');
+  }
+}
+
+function renderLegend(idx){
+  const p = variPhotos[idx];
+  const legend = document.getElementById('variLegend_'+idx);
+  legend.innerHTML = '';
+  [0,0.25,0.5,0.75,1].forEach(t=>{
+    const [r,g,b] = rampColor(t, p.mode);
+    const val = (p.lo + t*(p.hi-p.lo)).toFixed((p.hi-p.lo)<0.2?3:2);
+    const span = document.createElement('span');
+    span.innerHTML = `<span class="sw" style="background:rgb(${r},${g},${b})"></span>${val}`;
+    legend.appendChild(span);
+  });
+}
+
+function redrawAllForModeOrContrast(){
+  variPhotos.forEach((p,idx)=>{ computeBaseImage(idx); redrawPhotoCanvas(idx); renderLegend(idx); });
+  if(lbKind==='vari' && document.getElementById('lightbox').classList.contains('open')) renderLightbox();
+}
+
+function updateContrastWarnVari(){
+  const v = parseInt(document.getElementById('stretchVari').value,10);
+  document.getElementById('contrastWarnVari').textContent = v > 10
+    ? '⚠️ Contraste alto: as cores exageram diferenças pequenas (ex: 0,30 já aparece amarelo). Para comparar, confie nos números das áreas, não na cor.'
+    : '';
+}
+document.getElementById('thrVari').addEventListener('input', ()=>{
+  document.getElementById('thrVariVal').textContent = fmtNum(thrVari(),2);
+  if(!variPhotos.length) return;
+  clearTimeout(window.__thrT);
+  window.__thrT = setTimeout(()=>{ refreshRoiStats(); if(document.getElementById('hlVari').checked) redrawAllForModeOrContrast(); }, 120);
+});
+document.getElementById('hlVari').addEventListener('change', ()=>{ if(variPhotos.length) redrawAllForModeOrContrast(); });
+document.getElementById('stretchVari').addEventListener('input', ()=>{
+  updateContrastWarnVari();
+  document.getElementById('stretchVariVal').textContent = document.getElementById('stretchVari').value+'%';
+  if(variPhotos.length) redrawAllForModeOrContrast();
+});
+document.getElementById('modeColorVari').addEventListener('click', ()=>{
+  modeVari = 'color';
+  document.getElementById('modeColorVari').classList.add('active');
+  document.getElementById('modeGrayVari').classList.remove('active');
+  if(variPhotos.length) redrawAllForModeOrContrast();
+});
+document.getElementById('modeGrayVari').addEventListener('click', ()=>{
+  modeVari = 'gray';
+  document.getElementById('modeGrayVari').classList.add('active');
+  document.getElementById('modeColorVari').classList.remove('active');
+  if(variPhotos.length) redrawAllForModeOrContrast();
+});
+
+function renderComparisonTable(){
+  const el = document.getElementById('variComparisonTable');
+  if(!variPhotos.length){ el.innerHTML=''; return; }
+  const thr = thrVari();
+  const ordered = variPhotos.slice().map(p=>({p, w: p.whole || statsOfValues(p.sorted, thr)})).sort((a,b)=>a.w.below-b.w.below);
+  el.innerHTML = '<p class="note" style="margin:0 0 8px;">Ordenado pela menor % de área abaixo do limite ('+fmtNum(thr,2)+').</p>' + ordered.map(({p,w})=>{
+    return `<div class="zone-bar">
+      <div class="name">${escapeHtml(p.name)}</div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100,w.below)}%;background:#ec40a0"></div></div>
+      <div class="pct">${fmtPct(w.below)}</div>
+    </div>
+    <div style="margin:-2px 0 6px;font-size:.8rem;color:var(--muted);">mediana ${fmtNum(w.median,3)} · CV ${fmtPct(w.cv)} ${interpTag(w.median)}</div>`;
+  }).join('');
+}
+
+async function downloadPhotoMap(idx){
+  const p = variPhotos[idx];
+  const c = buildExportCanvas(p, {
+    title: 'Cobertura verde (VARI) — '+p.name.replace(/\.[^.]+$/,''),
+    sub: 'Aproximação por foto comum (RGB, sem infravermelho)' + (p.rois.length ? '  ·  '+p.rois.length+' área(s) marcada(s)' : ''),
+    stats: 'Mediana '+fmtNum(p.median,3)+'  ·  abaixo do limite ('+fmtNum(thrVari(),2)+'): '+fmtPct((p.whole||statsOfValues(p.sorted,thrVari())).below)+'  ·  CV '+fmtPct((p.whole||statsOfValues(p.sorted,thrVari())).cv),
+    legendNote: 'VARI = intensidade de verde (não é NDVI nem vigor)' + (document.getElementById('hlVari').checked ? ' · rosa = abaixo do limite' : ''),
+    mode: p.mode
+  });
+  const blob = await new Promise(res=>c.toBlob(res,'image/png'));
+  if(blob) saveFile(p.name.replace(/\.[^.]+$/,'')+'_VARI.png', blob, 'statusVari');
+}
+
+document.getElementById('btnDlCsvV').addEventListener('click', ()=>{
+  if(!variPhotos.length) return;
+  const thr = thrVari();
+  const f = (v,d)=> isNaN(v) ? '' : v.toFixed(d);
+  let csv = 'foto,area,limite_falha,pct_abaixo_limite,mediana,media,p10,cv_pct,pixels\n';
+  variPhotos.forEach(p=>{
+    const w = statsOfValues(p.sorted, thr);
+    csv += `"${p.name}",(foto inteira),${thr},${f(w.below,2)},${f(w.median,4)},${f(w.mean,4)},${f(w.p10,4)},${f(w.cv,1)},${w.count}\n`;
+    p.rois.forEach((r,i)=>{
+      csv += `"${p.name}",Área ${i+1},${thr},${f(r.below,2)},${f(r.median,4)},${f(r.mean,4)},${f(r.p10,4)},${f(r.cv,1)},${r.count}\n`;
+    });
+  });
+  saveFile('comparativo_fotos.csv', csv, 'statusVari');
+});
+
+/* =========================================================
+   ABA TALHÃO + SATÉLITE — desenha o talhão e gera o NDVI direto
+   (Sentinel-2 L2A do Microsoft Planetary Computer, lendo só o recorte)
+   ========================================================= */
+const IS_APP = !!(window.AndroidBridge && window.AndroidBridge.saveFile);
+if(!IS_APP) document.getElementById('satAppOnly').style.display = 'block';
+// Fora do app: testa se o navegador consegue acessar o satélite direto (site comum sim; visualizador do Claude não)
+let WEB_NET = false;
+function NET_OK(){ return IS_APP || WEB_NET; }
+if(!IS_APP){
+  (async()=>{
+    try{
+      const ctl = new AbortController(); const tm = setTimeout(()=>ctl.abort(), 8000);
+      const r = await fetch('https://planetarycomputer.microsoft.com/api/stac/v1/', {signal: ctl.signal});
+      clearTimeout(tm);
+      if(r.ok){ WEB_NET = true; document.getElementById('satAppOnly').style.display = 'none'; }
+    }catch(e){}
+  })();
+}
+
+(function(){
+  const today = new Date();
+  const d90 = new Date(today.getTime() - 90*24*3600*1000);
+  document.getElementById('satFim').value = today.toISOString().slice(0,10);
+  document.getElementById('satInicio').value = d90.toISOString().slice(0,10);
+})();
+
+/* ---------- rede: no app passa pelo proxy nativo (sem bloqueio de CORS) ---------- */
+function proxUrl(url, range){
+  let u = location.origin + '/proxy?u=' + encodeURIComponent(url);
+  if(range) u += '&range=' + encodeURIComponent(range);
+  return u;
+}
+function xfetch(url){ return IS_APP ? fetch(proxUrl(url)) : fetch(url); }
+
+class RangeClient {
+  constructor(url){ this.url = url; }
+  async request({headers, signal} = {}){
+    const range = headers ? (headers.Range || headers.range) : null;
+    const resp = IS_APP
+      ? await fetch(proxUrl(this.url, range), {signal})
+      : await fetch(this.url, {headers: range ? {Range: range} : {}, signal});
+    const buf = await resp.arrayBuffer();
+    return {
+      status: resp.status, ok: resp.ok,
+      getHeader: (n)=> resp.headers.get(n) || (String(n).toLowerCase()==='content-type' ? 'application/octet-stream' : null),
+      getData: async ()=> buf
+    };
+  }
+}
+
+/* ---------- UTM (WGS84) ---------- */
+const UTM_A = 6378137, UTM_F = 1/298.257223563, UTM_K0 = 0.9996;
+const UTM_E2 = UTM_F*(2-UTM_F), UTM_EP2 = UTM_E2/(1-UTM_E2);
+function utmZoneOf(lon){ return Math.floor((lon+180)/6)+1; }
+function latLonToUTM(lat, lon, zone, south){
+  const phi = lat*Math.PI/180, lam = lon*Math.PI/180, lam0 = ((zone-1)*6-180+3)*Math.PI/180;
+  const e2=UTM_E2, e4=e2*e2, e6=e4*e2;
+  const sin=Math.sin(phi), cos=Math.cos(phi), tan=Math.tan(phi);
+  const N = UTM_A/Math.sqrt(1-e2*sin*sin), T = tan*tan, C = UTM_EP2*cos*cos, A = cos*(lam-lam0);
+  const M = UTM_A*((1-e2/4-3*e4/64-5*e6/256)*phi - (3*e2/8+3*e4/32+45*e6/1024)*Math.sin(2*phi)
+          + (15*e4/256+45*e6/1024)*Math.sin(4*phi) - (35*e6/3072)*Math.sin(6*phi));
+  const x = UTM_K0*N*(A + (1-T+C)*A**3/6 + (5-18*T+T*T+72*C-58*UTM_EP2)*A**5/120) + 500000;
+  let y = UTM_K0*(M + N*tan*(A*A/2 + (5-T+9*C+4*C*C)*A**4/24 + (61-58*T+T*T+600*C-330*UTM_EP2)*A**6/720));
+  if(south) y += 10000000;
+  return [x, y];
+}
+function utmToLatLon(x, y, zone, south){
+  const e2=UTM_E2, e4=e2*e2, e6=e4*e2;
+  const xx = x-500000, yy = south ? y-10000000 : y;
+  const M = yy/UTM_K0, mu = M/(UTM_A*(1-e2/4-3*e4/64-5*e6/256));
+  const e1 = (1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
+  const p1 = mu + (3*e1/2-27*e1**3/32)*Math.sin(2*mu) + (21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)
+           + (151*e1**3/96)*Math.sin(6*mu) + (1097*e1**4/512)*Math.sin(8*mu);
+  const sin=Math.sin(p1), cos=Math.cos(p1), tan=Math.tan(p1);
+  const N1 = UTM_A/Math.sqrt(1-e2*sin*sin), T1 = tan*tan, C1 = UTM_EP2*cos*cos;
+  const R1 = UTM_A*(1-e2)/Math.pow(1-e2*sin*sin,1.5), D = xx/(N1*UTM_K0);
+  const lat = p1 - (N1*tan/R1)*(D*D/2 - (5+3*T1+10*C1-4*C1*C1-9*UTM_EP2)*D**4/24
+            + (61+90*T1+298*C1+45*T1*T1-252*UTM_EP2-3*C1*C1)*D**6/720);
+  const lon = ((zone-1)*6-180+3)*Math.PI/180 + (D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1*C1+8*UTM_EP2+24*T1*T1)*D**5/120)/cos;
+  return [lat*180/Math.PI, lon*180/Math.PI];
+}
+function pointInPoly(x, y, poly){
+  let inside = false;
+  for(let i=0, j=poly.length-1; i<poly.length; j=i++){
+    const xi=poly[i][0], yi=poly[i][1], xj=poly[j][0], yj=poly[j][1];
+    if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) inside = !inside;
+  }
+  return inside;
+}
+function polyAreaHa(pts){
+  if(pts.length<3) return 0;
+  const zone = utmZoneOf(pts[0][1]), south = pts[0][0] < 0;
+  const xy = pts.map(p=>latLonToUTM(p[0],p[1],zone,south));
+  let a=0;
+  for(let i=0;i<xy.length;i++){ const [x1,y1]=xy[i], [x2,y2]=xy[(i+1)%xy.length]; a += x1*y2 - x2*y1; }
+  return Math.abs(a)/2/10000;
+}
+function polyBBox(pts){
+  let minLat=Infinity,maxLat=-Infinity,minLon=Infinity,maxLon=-Infinity;
+  pts.forEach(([la,lo])=>{ minLat=Math.min(minLat,la); maxLat=Math.max(maxLat,la); minLon=Math.min(minLon,lo); maxLon=Math.max(maxLon,lo); });
+  return [minLon,minLat,maxLon,maxLat];
+}
+function bboxContains(outer, inner){
+  return outer && outer[0]<=inner[0] && outer[1]<=inner[1] && outer[2]>=inner[2] && outer[3]>=inner[3];
+}
+
+/* ---------- mapa ---------- */
+let pickerMap=null, baseSat=null, baseStreet=null, usingSat=true;
+let drawing=false, polyPts=[], polyLayer=null, vertexLayer=null;
+let overlayLayer=null, overlayIdx=null;
+let gpsMarker=null, gpsCircle=null, watchId=null, firstFollowFix=false;
+
+const POLY_HINT = 'Toque em "Desenhar talhão" e marque os cantos no mapa (mínimo 3). No campo, dá para ir pelo contorno e tocar em "Ponto do GPS" em cada canto. Também dá para importar o KML do Google Earth.';
+
+function initPickerMap(){
+  if(pickerMap || typeof L==='undefined') return;
+  pickerMap = L.map('mapPicker').setView([-16.6, -49.3], 6);
+  baseSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom:19, attribution:'Imagens © Esri'});
+  baseStreet = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'});
+  baseSat.addTo(pickerMap);
+  vertexLayer = L.layerGroup().addTo(pickerMap);
+  pickerMap.on('click', (e)=>{ if(drawing) addPolyPoint(e.latlng.lat, e.latlng.lng); });
+  setTimeout(()=> pickerMap.invalidateSize(), 200);
+}
+document.addEventListener('DOMContentLoaded', initPickerMap);
+initPickerMap();
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if(btn.dataset.tab === 'tabSat'){ initPickerMap(); setTimeout(()=> pickerMap && pickerMap.invalidateSize(), 60); }
+    if(btn.dataset.tab === 'tabNdvi'){ setTimeout(drawEvoChart, 60); }
+  });
+});
+function switchTab(id){ const b = document.querySelector('.tab-btn[data-tab="'+id+'"]'); if(b) b.click(); }
+
+document.getElementById('btnLayer').addEventListener('click', ()=>{
+  initPickerMap();
+  if(usingSat){ pickerMap.removeLayer(baseSat); baseStreet.addTo(pickerMap); }
+  else { pickerMap.removeLayer(baseStreet); baseSat.addTo(pickerMap); }
+  usingSat = !usingSat;
+  if(overlayLayer) overlayLayer.bringToFront();
+  document.getElementById('btnLayer').textContent = usingSat ? '🗺️ Ver mapa de ruas' : '🛰️ Ver imagem de satélite';
+});
+
+function redrawPoly(){
+  if(!pickerMap){ document.getElementById('polyInfo').textContent = POLY_HINT; return; }
+  if(polyLayer){ pickerMap.removeLayer(polyLayer); polyLayer=null; }
+  vertexLayer.clearLayers();
+  if(polyPts.length>=3) polyLayer = L.polygon(polyPts, {color:'#ffd60a', weight:3, fillOpacity:overlayLayer?0:0.12, interactive:false}).addTo(pickerMap);
+  else if(polyPts.length===2) polyLayer = L.polyline(polyPts, {color:'#ffd60a', weight:3, interactive:false}).addTo(pickerMap);
+  if(drawing || polyPts.length<3){
+    polyPts.forEach(pt=> L.circleMarker(pt, {radius:5, color:'#fff', weight:2, fillColor:'#ffd60a', fillOpacity:1, interactive:false}).addTo(vertexLayer));
+  }
+  const el = document.getElementById('polyInfo');
+  if(!polyPts.length) el.textContent = POLY_HINT;
+  else el.textContent = polyPts.length+' ponto(s)' + (polyPts.length>=3 ? ' · área ≈ '+fmtNum(polyAreaHa(polyPts),1)+' ha' : ' — marque pelo menos 3') + (drawing ? ' · toque em "Concluir" quando fechar o contorno.' : '');
+  const cbox = document.getElementById('talhaoCoordsBox');
+  const ctext = document.getElementById('talhaoCoordsText');
+  if(polyPts.length>=1){
+    const txt = coordsToText(polyPts);
+    ctext.textContent = txt; ctext.dataset.raw = txt;
+    cbox.style.display = 'flex';
+  } else {
+    cbox.style.display = 'none';
+  }
+}
+function setDrawing(on){
+  drawing = on;
+  const b = document.getElementById('btnDraw');
+  b.classList.toggle('on', on);
+  b.textContent = on ? '✔ Concluir desenho' : '✏️ Desenhar talhão';
+  redrawPoly();
+}
+function addPolyPoint(lat, lon){ polyPts.push([lat,lon]); redrawPoly(); }
+function setPolygon(pts, name){
+  polyPts = pts.map(p=>[p[0],p[1]]);
+  setDrawing(false);
+  if(name != null) document.getElementById('talhaoNome').value = name;
+  if(polyPts.length>=3) pickerMap.fitBounds(L.latLngBounds(polyPts), {padding:[24,24]});
+  document.getElementById('sceneList').innerHTML = '';
+  document.getElementById('satBatch').style.display = 'none';
+}
+
+document.getElementById('btnDraw').addEventListener('click', ()=>{
+  initPickerMap();
+  if(!drawing && polyPts.length>=3){ polyPts = []; }
+  setDrawing(!drawing);
+  if(drawing) setText('statusMap','Modo desenho: toque nos cantos do talhão, em ordem, contornando a área.');
+  else setText('statusMap', polyPts.length>=3 ? 'Talhão marcado. Dê um nome e salve, ou já busque as datas abaixo.' : '');
+});
+document.getElementById('btnUndo').addEventListener('click', ()=>{ polyPts.pop(); redrawPoly(); });
+document.getElementById('btnClearPoly').addEventListener('click', ()=>{
+  polyPts = []; removeOverlay(); setDrawing(false);
+  document.getElementById('sceneList').innerHTML=''; document.getElementById('satBatch').style.display='none';
+});
+
+/* ---------- Coordenadas: copiar e abrir por texto ---------- */
+function fmtCoord(lat, lon){ return lat.toFixed(6)+', '+lon.toFixed(6); }
+function coordsToText(pts){ return pts.map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).join(';'); }
+function fallbackCopy(text){
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position='fixed'; ta.style.left='-9999px'; ta.style.top='0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  document.body.removeChild(ta);
+}
+function copyText(text, btn){
+  const done = ()=>{
+    if(!btn) return;
+    const old = btn.textContent;
+    btn.textContent = '✔ Copiado!';
+    btn.classList.add('coord-copied');
+    setTimeout(()=>{ btn.textContent = old; btn.classList.remove('coord-copied'); }, 1800);
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(()=>{ fallbackCopy(text); done(); });
+  } else {
+    fallbackCopy(text); done();
+  }
+}
+function parseCoordsInput(text){
+  if(!text) return [];
+  const groups = text.split(/[;\n]+/).map(s=>s.trim()).filter(Boolean);
+  const pts = [];
+  groups.forEach(g=>{
+    const m = g.match(/(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)/);
+    if(m){
+      const lat = parseFloat(m[1]), lon = parseFloat(m[2]);
+      if(!isNaN(lat) && !isNaN(lon) && Math.abs(lat)<=90 && Math.abs(lon)<=180) pts.push([lat,lon]);
+    }
+  });
+  return pts;
+}
+function numBR(s){
+  s = String(s||'').trim().replace(/[−–—]/g,'-').replace(/\s+/g,'').replace(',', '.');
+  if(!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
+  return parseFloat(s);
+}
+// No Brasil latitude acima de +5,3 e longitude positiva não existem: assume que esqueceram o "-"
+function fixSignBR(pts){
+  let fixed = false;
+  const out = pts.map(([la,lo])=>{
+    if(lo > 28 && lo < 75){ lo = -lo; fixed = true; }
+    if(la > 5.3 && la < 34){ la = -la; fixed = true; }
+    return [la,lo];
+  });
+  return {pts:out, fixed};
+}
+document.getElementById('btnImportCoords').addEventListener('click', ()=>{
+  const raw = document.getElementById('coordsImportInput').value.trim();
+  const latS = document.getElementById('latIn').value, lonS = document.getElementById('lonIn').value;
+  let pts = [];
+  if(raw){
+    pts = parseCoordsInput(raw.replace(/[−–—]/g,'-'));
+  } else if(latS.trim() || lonS.trim()){
+    const la = numBR(latS), lo = numBR(lonS);
+    if(isNaN(la) || isNaN(lo)){ setText('statusMap','Preencha latitude e longitude só com números (ex: -17.881234 e -51.714567).', true); return; }
+    if(Math.abs(la)>90 || Math.abs(lo)>180){ setText('statusMap','Valores fora do possível. Confira se não trocou latitude por longitude.', true); return; }
+    pts = [[la,lo]];
+  }
+  if(!pts.length){ setText('statusMap','Não consegui entender essas coordenadas. Digite latitude e longitude nos dois campos (ex: -17.881234 e -51.714567) ou cole o texto copiado do app.', true); return; }
+  const fx = fixSignBR(pts); pts = fx.pts;
+  if(fx.fixed) setTimeout(()=>{ const el=document.getElementById('statusMap'); el.textContent += ' (Coloquei o sinal de menos que estava faltando.)'; }, 0);
+  initPickerMap();
+  if(pts.length===1){
+    showGps(pts[0][0], pts[0][1], 15);
+    pickerMap.setView([pts[0][0], pts[0][1]], 16);
+    setText('statusMap','Local aberto a partir das coordenadas. Para virar um talhão, desenhe o contorno a partir daqui ou use "➕ Ponto do GPS" se estiver no campo.');
+  } else if(pts.length===2){
+    setText('statusMap','Recebi só 2 pontos — para um talhão preciso de pelo menos 3. Para um ponto único, cole só um par de coordenadas.', true);
+  } else {
+    setPolygon(pts);
+    pickerMap.setView(L.latLngBounds(pts).getCenter(), pickerMap.getZoom());
+    setText('statusMap','Talhão aberto a partir das coordenadas recebidas ('+pts.length+' pontos). Já pode buscar as datas de satélite abaixo.');
+  }
+});
+document.getElementById('btnCopyGps').addEventListener('click', (e)=>{
+  const text = document.getElementById('gpsCoordsText').dataset.raw || '';
+  if(text) copyText(text, e.currentTarget);
+});
+document.getElementById('btnCopyTalhao').addEventListener('click', (e)=>{
+  const text = document.getElementById('talhaoCoordsText').dataset.raw || '';
+  if(text) copyText(text, e.currentTarget);
+});
+
+/* ---------- GPS ---------- */
+function gpsErrMsg(err){
+  if(err && err.code===1) return IS_APP ? 'permissão de localização negada — libere em Configurações › Apps › NDVI › Permissões.' : (WEB_NET ? 'permissão de localização negada — libere a localização para este site nas configurações do navegador (no iPhone: Ajustes › Privacidade › Serviços de Localização › Safari).' : 'o visualizador do Claude bloqueia o GPS. No app (APK) funciona.');
+  if(err && err.code===2) return 'posição indisponível — confira se o GPS/localização do celular está ligado.';
+  if(err && err.code===3) return 'o GPS demorou a responder — tente de novo, de preferência a céu aberto.';
+  return (err && err.message) || 'erro desconhecido';
+}
+function getPos(){
+  return new Promise((res,rej)=>{
+    if(!('geolocation' in navigator)) return rej(new Error('este navegador não tem GPS'));
+    navigator.geolocation.getCurrentPosition(res, rej, {enableHighAccuracy:true, timeout:20000, maximumAge:3000});
+  });
+}
+function showGps(lat, lon, acc){
+  initPickerMap();
+  if(!gpsMarker){
+    gpsCircle = L.circle([lat,lon], {radius:acc||10, color:'#1f6fb2', weight:1, fillOpacity:.12, interactive:false}).addTo(pickerMap);
+    gpsMarker = L.circleMarker([lat,lon], {radius:7, color:'#fff', weight:3, fillColor:'#1f6fb2', fillOpacity:1, interactive:false}).addTo(pickerMap);
+  } else {
+    gpsMarker.setLatLng([lat,lon]); gpsCircle.setLatLng([lat,lon]); gpsCircle.setRadius(acc||10);
+  }
+  const txt = fmtCoord(lat, lon);
+  const box = document.getElementById('gpsCoordsBox');
+  const codeEl = document.getElementById('gpsCoordsText');
+  codeEl.textContent = txt; codeEl.dataset.raw = txt;
+  box.style.display = 'flex';
+}
+document.getElementById('btnGps').addEventListener('click', async ()=>{
+  setText('statusMap','Obtendo posição pelo GPS…');
+  try{
+    const pos = await getPos();
+    showGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    pickerMap.setView([pos.coords.latitude, pos.coords.longitude], 16);
+    setText('statusMap','Você está aqui (precisão ~'+Math.round(pos.coords.accuracy)+' m).');
+  }catch(err){ setText('statusMap','GPS: '+gpsErrMsg(err), true); }
+});
+document.getElementById('btnFollow').addEventListener('click', ()=>{
+  const b = document.getElementById('btnFollow');
+  if(watchId!=null){
+    navigator.geolocation.clearWatch(watchId); watchId=null;
+    b.classList.remove('on'); b.textContent='🧭 Seguir GPS';
+    setText('statusMap','Parou de seguir o GPS.');
+    return;
+  }
+  if(!('geolocation' in navigator)){ setText('statusMap','GPS indisponível aqui.', true); return; }
+  firstFollowFix = true;
+  watchId = navigator.geolocation.watchPosition((pos)=>{
+    showGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    if(firstFollowFix){ pickerMap.setView([pos.coords.latitude, pos.coords.longitude], Math.max(pickerMap.getZoom(),16)); firstFollowFix=false; }
+    let msg = 'Seguindo sua posição (±'+Math.round(pos.coords.accuracy)+' m).';
+    const v = ndviAtLatLon(pos.coords.latitude, pos.coords.longitude);
+    if(v!=null) msg += ' NDVI neste ponto: '+v.toFixed(2)+' ('+variInterpretShort(v)+').';
+    setText('statusMap', msg);
+  }, (err)=>{
+    setText('statusMap','GPS: '+gpsErrMsg(err), true);
+    if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; b.classList.remove('on'); b.textContent='🧭 Seguir GPS'; }
+  }, {enableHighAccuracy:true, maximumAge:2000, timeout:30000});
+  b.classList.add('on'); b.textContent='⏹ Parar GPS';
+  setText('statusMap','Procurando sinal de GPS…');
+});
+document.getElementById('btnGpsPoint').addEventListener('click', async ()=>{
+  setText('statusMap','Lendo o GPS para marcar o ponto…');
+  try{
+    const pos = await getPos();
+    if(!drawing){ if(polyPts.length>=3) polyPts=[]; setDrawing(true); }
+    addPolyPoint(pos.coords.latitude, pos.coords.longitude);
+    showGps(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    if(polyPts.length===1) pickerMap.setView([pos.coords.latitude, pos.coords.longitude], 17);
+    setText('statusMap','Ponto '+polyPts.length+' marcado pelo GPS (±'+Math.round(pos.coords.accuracy)+' m). Ande até o próximo canto e toque de novo.');
+  }catch(err){ setText('statusMap','GPS: '+gpsErrMsg(err), true); }
+});
+
+function variInterpretShort(v){
+  if(v < 0.2) return 'solo/sem vegetação';
+  if(v < 0.4) return 'vegetação esparsa';
+  if(v < 0.6) return 'vegetação moderada';
+  return 'vegetação densa';
+}
+
+/* ---------- busca de lugar ---------- */
+document.getElementById('btnMapSearch').addEventListener('click', buscarLugar);
+document.getElementById('mapSearch').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); buscarLugar(); } });
+async function buscarLugar(){
+  const termo = document.getElementById('mapSearch').value.trim();
+  if(!termo) return;
+  setText('statusMap','Buscando "'+termo+'"…');
+  initPickerMap();
+  try{
+    const resp = await xfetch('https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(termo));
+    if(resp.ok){
+      const data = await resp.json();
+      const feat = data.features && data.features[0];
+      if(feat){
+        const [lon, lat] = feat.geometry.coordinates;
+        const p = feat.properties || {};
+        pickerMap.setView([lat, lon], 13);
+        setText('statusMap','Local encontrado: '+([p.name, p.city, p.state].filter(Boolean).join(', ') || termo)+'. Agora desenhe o talhão.');
+        return;
+      }
+    }
+  }catch(e){}
+  try{
+    const resp = await xfetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(termo));
+    if(!resp.ok) throw new Error('HTTP '+resp.status);
+    const results = await resp.json();
+    if(!results.length){ setText('statusMap','Não encontrei "'+termo+'". Tente "cidade, estado" ou navegue no mapa.', true); return; }
+    pickerMap.setView([parseFloat(results[0].lat), parseFloat(results[0].lon)], 13);
+    setText('statusMap','Local encontrado: '+results[0].display_name);
+  }catch(err){
+    setText('statusMap', NET_OK() ? 'Não foi possível buscar agora ('+err.message+'). Confira a internet.' : 'A busca de lugar só funciona no app (APK).', true);
+  }
+}
+
+/* ---------- talhões salvos / importação ---------- */
+const LS_TALHOES = 'ndvi_talhoes_v1';
+function loadTalhoes(){ try{ return JSON.parse(localStorage.getItem(LS_TALHOES)||'[]'); }catch(e){ return []; } }
+function storeTalhoes(list){ try{ localStorage.setItem(LS_TALHOES, JSON.stringify(list)); return true; }catch(e){ return false; } }
+function refreshTalhaoSelect(selName){
+  const sel = document.getElementById('talhaoSelect');
+  const list = loadTalhoes();
+  sel.innerHTML = '<option value="">— escolher ('+list.length+') —</option>' + list.map((t,i)=>`<option value="${i}">${escapeHtml(t.name)} · ${fmtNum(polyAreaHa(t.pts),1)} ha</option>`).join('');
+  if(selName!=null){ const i = list.findIndex(t=>t.name===selName); if(i>=0) sel.value = String(i); }
+}
+refreshTalhaoSelect();
+
+document.getElementById('btnSaveTalhao').addEventListener('click', ()=>{
+  if(polyPts.length<3){ setText('statusMap','Marque o talhão (pelo menos 3 pontos) antes de salvar.', true); return; }
+  const list = loadTalhoes();
+  const name = document.getElementById('talhaoNome').value.trim() || ('Talhão '+(list.length+1));
+  document.getElementById('talhaoNome').value = name;
+  const i = list.findIndex(t=>t.name===name);
+  const entry = {name, pts: polyPts.map(p=>[+p[0].toFixed(7), +p[1].toFixed(7)])};
+  if(i>=0) list[i]=entry; else list.push(entry);
+  if(storeTalhoes(list)){ refreshTalhaoSelect(name); setDrawing(false); setText('statusMap','Talhão "'+name+'" salvo neste aparelho.'); }
+  else setText('statusMap','Não foi possível salvar aqui (armazenamento bloqueado).', true);
+});
+document.getElementById('talhaoSelect').addEventListener('change', (e)=>{
+  const i = parseInt(e.target.value,10); if(isNaN(i)) return;
+  const t = loadTalhoes()[i]; if(!t) return;
+  removeOverlay();
+  setPolygon(t.pts, t.name);
+  setText('statusMap','Talhão "'+t.name+'" carregado.');
+});
+document.getElementById('btnDelTalhao').addEventListener('click', ()=>{
+  const sel = document.getElementById('talhaoSelect');
+  const i = parseInt(sel.value,10); if(isNaN(i)){ setText('statusMap','Escolha um talhão salvo na lista para excluir.', true); return; }
+  const list = loadTalhoes(); const nm = list[i] && list[i].name;
+  list.splice(i,1); storeTalhoes(list); refreshTalhaoSelect();
+  setText('statusMap','Talhão "'+nm+'" excluído da lista.');
+});
+
+function parseBoundaryFile(text, fallbackName){
+  const polys = [];
+  const t = text.trim();
+  if(t.startsWith('{') || t.startsWith('[')){
+    const gj = JSON.parse(t);
+    const feats = gj.type==='FeatureCollection' ? gj.features : (gj.type==='Feature' ? [gj] : [{type:'Feature', geometry:gj, properties:{}}]);
+    feats.forEach((f,i)=>{
+      const g = f && f.geometry; if(!g) return;
+      const pr = f.properties || {};
+      const nm = pr.name || pr.Name || pr.nome || pr.NOME || (fallbackName + (feats.length>1 ? ' '+(i+1) : ''));
+      if(g.type==='Polygon') polys.push({name:String(nm), pts:g.coordinates[0].map(c=>[c[1],c[0]])});
+      if(g.type==='MultiPolygon') g.coordinates.forEach((pc,j)=> polys.push({name:String(nm)+(g.coordinates.length>1?' ('+(j+1)+')':''), pts:pc[0].map(c=>[c[1],c[0]])}));
+    });
+  } else {
+    const doc = new DOMParser().parseFromString(t, 'application/xml');
+    const pms = doc.getElementsByTagName('Placemark');
+    for(let i=0;i<pms.length;i++){
+      const pm = pms[i];
+      const nmEl = pm.getElementsByTagName('name')[0];
+      const pgs = pm.getElementsByTagName('Polygon');
+      for(let j=0;j<pgs.length;j++){
+        const outer = pgs[j].getElementsByTagName('outerBoundaryIs')[0] || pgs[j];
+        const cEl = outer.getElementsByTagName('coordinates')[0]; if(!cEl) continue;
+        const pts = cEl.textContent.trim().split(/\s+/).map(s=>s.split(',').map(Number))
+          .filter(c=>c.length>=2 && !isNaN(c[0]) && !isNaN(c[1])).map(c=>[c[1],c[0]]);
+        if(pts.length>=3) polys.push({name: nmEl ? nmEl.textContent.trim() : fallbackName+' '+(polys.length+1), pts});
+      }
+    }
+  }
+  polys.forEach(p=>{ const a=p.pts[0], b=p.pts[p.pts.length-1]; if(p.pts.length>3 && a[0]===b[0] && a[1]===b[1]) p.pts.pop(); });
+  return polys.filter(p=>p.pts.length>=3);
+}
+document.getElementById('fileKml').addEventListener('change', async (e)=>{
+  const f = e.target.files[0]; if(!f) return;
+  try{
+    if(/\.kmz$/i.test(f.name)) throw new Error('arquivo KMZ é compactado — no Google Earth, salve como KML');
+    const polys = parseBoundaryFile(await f.text(), f.name.replace(/\.[^.]+$/,''));
+    if(!polys.length) throw new Error('nenhum polígono encontrado no arquivo');
+    const list = loadTalhoes();
+    polys.forEach(p=>{ const i=list.findIndex(t=>t.name===p.name); const entry={name:p.name, pts:p.pts}; if(i>=0) list[i]=entry; else list.push(entry); });
+    storeTalhoes(list);
+    refreshTalhaoSelect(polys[0].name);
+    initPickerMap(); removeOverlay();
+    setPolygon(polys[0].pts, polys[0].name);
+    setText('statusMap', polys.length+' talhão(ões) importado(s)'+(polys.length>1?' — escolha os outros na lista "Talhões salvos".':'.'));
+  }catch(err){ setText('statusMap','Não foi possível importar: '+err.message, true); }
+  e.target.value = '';
+});
+
+/* ---------- busca das datas (STAC) ---------- */
+let sceneGroups = [];
+document.getElementById('btnBuscarSat').addEventListener('click', buscarCenas);
+document.getElementById('btnIrHist').addEventListener('click', ()=> switchTab('tabNdvi'));
+
+async function buscarCenas(){
+  if(!NET_OK()){ setText('statusSat','Gerar NDVI por satélite não funciona aqui: o visualizador do Claude bloqueia a conexão com o satélite. Use o app (Android) ou a versão site.', true); return; }
+  if(polyPts.length<3){ setText('statusSat','Marque o talhão no mapa primeiro (pelo menos 3 pontos).', true); return; }
+  if(drawing) setDrawing(false);
+  const inicio = document.getElementById('satInicio').value, fim = document.getElementById('satFim').value;
+  const nuvemMax = parseFloat(document.getElementById('satNuvem').value);
+  if(!inicio || !fim){ setText('statusSat','Informe as duas datas.', true); return; }
+  const bb = polyBBox(polyPts);
+  setText('statusSat','Buscando datas com imagem do talhão…');
+  document.getElementById('sceneList').innerHTML = '';
+  document.getElementById('satBatch').style.display = 'none';
+  try{
+    const url = 'https://planetarycomputer.microsoft.com/api/stac/v1/search?collections=sentinel-2-l2a'
+      + '&bbox=' + bb.map(v=>v.toFixed(6)).join(',')
+      + '&datetime=' + encodeURIComponent(inicio+'T00:00:00Z/'+fim+'T23:59:59Z') + '&limit=200';
+    const resp = await xfetch(url);
+    if(!resp.ok) throw new Error('HTTP '+resp.status);
+    const data = await resp.json();
+    const lim = isNaN(nuvemMax) ? 100 : nuvemMax;
+    const feats = (data.features||[]).filter(f=> f.assets && f.assets.B04 && f.assets.B08 && (f.properties['eo:cloud_cover'] ?? 100) <= lim);
+    const byDate = {};
+    feats.forEach(f=>{ const d=(f.properties.datetime||'').slice(0,10); (byDate[d]=byDate[d]||[]).push(f); });
+    sceneGroups = Object.keys(byDate).sort().reverse().map(d=>({
+      date: d,
+      items: byDate[d].sort((a,b)=>{
+        const ca = bboxContains(a.bbox,bb)?0:1, cb = bboxContains(b.bbox,bb)?0:1;
+        return (ca-cb) || ((a.properties['eo:cloud_cover']||0) - (b.properties['eo:cloud_cover']||0));
+      })
+    }));
+    if(!sceneGroups.length){ setText('statusSat','Nenhuma data com até '+lim+'% de nuvem nesse período. Aumente a nuvem máxima ou o período.'); return; }
+    setText('statusSat', sceneGroups.length+' data(s) encontrada(s). A % de nuvem abaixo é da cena inteira — a do talhão é calculada ao gerar.');
+    renderScenes();
+    document.getElementById('satBatch').style.display = 'flex';
+  }catch(err){
+    setText('statusSat','Não foi possível buscar agora: '+err.message+'. Confira a internet e tente de novo.', true);
+  }
+}
+
+function renderScenes(){
+  const list = document.getElementById('sceneList');
+  list.innerHTML = sceneGroups.map((g,gi)=>{
+    const it = g.items[0];
+    const cloud = it.properties['eo:cloud_cover'];
+    const thumb = 'https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-2-l2a&item='+encodeURIComponent(it.id)+'&assets=visual&asset_bidx=visual%7C1%2C2%2C3&format=png';
+    return `<div class="scene" id="sceneRow_${gi}">
+      <img src="${thumb}" loading="lazy" alt="" onerror="this.style.visibility='hidden'">
+      <div class="info">
+        <div class="d">${fmtDateBR(g.date)}</div>
+        <div class="c">Nuvem na cena: ${cloud!=null ? fmtNum(cloud,0)+'%' : '—'}</div>
+        <div class="c" id="sceneMsg_${gi}"></div>
+      </div>
+      <div class="acts"><button data-gi="${gi}">🌱 Gerar NDVI</button></div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('button[data-gi]').forEach(btn=>{
+    btn.addEventListener('click', ()=> gerarNdviGrupo(parseInt(btn.dataset.gi,10)));
+  });
+}
+
+let sasToken=null, sasExpiry=0;
+async function getSas(){
+  if(sasToken && Date.now() < sasExpiry - 120000) return sasToken;
+  const r = await xfetch('https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a');
+  if(!r.ok) throw new Error('falha ao liberar acesso às imagens (HTTP '+r.status+')');
+  const j = await r.json();
+  sasToken = j.token;
+  sasExpiry = j['msft:expiry'] ? Date.parse(j['msft:expiry']) : Date.now()+30*60000;
+  return sasToken;
+}
+async function openCog(href){
+  const tok = await getSas();
+  return GeoTIFF.fromCustomClient(new RangeClient(href + (href.includes('?')?'&':'?') + tok));
+}
+
+async function ndviDoTalhao(item, pts, onStep){
+  onStep('abrindo a cena…');
+  const tiffR = await openCog(item.assets.B04.href);
+  const imgR = await tiffR.getImage();
+  const gk = imgR.getGeoKeys() || {};
+  let epsg = gk.ProjectedCSTypeGeoKey || item.properties['proj:epsg']
+          || (item.properties['proj:code'] ? parseInt(String(item.properties['proj:code']).split(':')[1],10) : null);
+  if(!(epsg>32600 && epsg<32800)) throw new Error('projeção da cena não reconhecida ('+epsg+')');
+  const zone = epsg % 100, south = epsg >= 32700;
+  const xy = pts.map(p=>latLonToUTM(p[0],p[1],zone,south));
+  let minE=Infinity,maxE=-Infinity,minN=Infinity,maxN=-Infinity;
+  xy.forEach(([e,n])=>{ minE=Math.min(minE,e); maxE=Math.max(maxE,e); minN=Math.min(minN,n); maxN=Math.max(maxN,n); });
+  const [ox,oy] = imgR.getOrigin(), [rx,ry] = imgR.getResolution();
+  const W = imgR.getWidth(), H = imgR.getHeight();
+  const x0 = Math.max(0, Math.floor((minE-ox)/rx)), x1 = Math.min(W, Math.ceil((maxE-ox)/rx));
+  const y0 = Math.max(0, Math.floor((maxN-oy)/ry)), y1 = Math.min(H, Math.ceil((minN-oy)/ry));
+  if(x1<=x0 || y1<=y0) throw new Error('o talhão está fora desta cena');
+  const w = x1-x0, h = y1-y0;
+  if(w*h > 4000000) throw new Error('área grande demais ('+w+'×'+h+' pixels) — divida em talhões menores');
+
+  onStep('lendo banda vermelha…');
+  const red = (await imgR.readRasters({window:[x0,y0,x1,y1], samples:[0]}))[0];
+  onStep('lendo infravermelho…');
+  const imgN = await (await openCog(item.assets.B08.href)).getImage();
+  const [nox,noy] = imgN.getOrigin();
+  if(Math.abs(nox-ox)>1 || Math.abs(noy-oy)>1) throw new Error('bandas com grades diferentes');
+  const nir = (await imgN.readRasters({window:[x0,y0,x1,y1], samples:[0]}))[0];
+
+  let scl=null, si=null;
+  if(item.assets.SCL){
+    try{
+      onStep('lendo máscara de nuvem…');
+      const imgS = await (await openCog(item.assets.SCL.href)).getImage();
+      const [sox,soy] = imgS.getOrigin(), [srx,sry] = imgS.getResolution();
+      const sx0 = Math.max(0, Math.floor((ox + x0*rx - sox)/srx)), sx1 = Math.min(imgS.getWidth(), Math.ceil((ox + x1*rx - sox)/srx));
+      const sy0 = Math.max(0, Math.floor((oy + y0*ry - soy)/sry)), sy1 = Math.min(imgS.getHeight(), Math.ceil((oy + y1*ry - soy)/sry));
+      if(sx1>sx0 && sy1>sy0){
+        scl = (await imgS.readRasters({window:[sx0,sy0,sx1,sy1], samples:[0]}))[0];
+        si = {sox,soy,srx,sry,sx0,sy0,sw:sx1-sx0,sh:sy1-sy0};
+      }
+    }catch(e){ scl = null; }
+  }
+
+  let vis=null, vi=null;
+  if(item.assets.visual){
+    try{
+      onStep('lendo imagem em cor real…');
+      const imgV = await (await openCog(item.assets.visual.href)).getImage();
+      const [vox,voy] = imgV.getOrigin(), [vrx,vry] = imgV.getResolution();
+      const vx0 = Math.max(0, Math.floor((ox + x0*rx - vox)/vrx)), vx1 = Math.min(imgV.getWidth(), Math.ceil((ox + x1*rx - vox)/vrx));
+      const vy0 = Math.max(0, Math.floor((oy + y0*ry - voy)/vry)), vy1 = Math.min(imgV.getHeight(), Math.ceil((oy + y1*ry - voy)/vry));
+      if(vx1>vx0 && vy1>vy0){
+        vis = await imgV.readRasters({window:[vx0,vy0,vx1,vy1], samples:[0,1,2]});
+        vi = {vox,voy,vrx,vry,vx0,vy0,vw:vx1-vx0,vh:vy1-vy0};
+      }
+    }catch(e){ vis = null; }
+  }
+
+  onStep('calculando…');
+  const baseline = parseFloat(item.properties['s2:processing_baseline'] || '0');
+  const off = baseline >= 4 ? 1000 : 0; // a partir da versão 04.00 o L2A soma 1000 aos valores
+  const values = new Float32Array(w*h), valid = [];
+  const rgbData = vis ? new Uint8ClampedArray(w*h*4) : null;
+  let inside=0, cloud=0, nodata=0;
+  for(let j=0;j<h;j++){
+    const N = oy + (y0+j+0.5)*ry;
+    for(let i=0;i<w;i++){
+      const k = j*w+i, E = ox + (x0+i+0.5)*rx;
+      if(!pointInPoly(E, N, xy)){ values[k]=NaN; continue; }
+      inside++;
+      if(rgbData){
+        const ci = Math.floor((E - vi.vox)/vi.vrx) - vi.vx0, cj = Math.floor((N - vi.voy)/vi.vry) - vi.vy0;
+        if(ci>=0 && cj>=0 && ci<vi.vw && cj<vi.vh){
+          const vk = cj*vi.vw+ci;
+          rgbData[k*4]=vis[0][vk]; rgbData[k*4+1]=vis[1][vk]; rgbData[k*4+2]=vis[2][vk]; rgbData[k*4+3]=255;
+        }
+      }
+      const r0 = red[k], n0 = nir[k];
+      if(r0===0 || n0===0){ values[k]=NaN; nodata++; continue; }
+      if(scl){
+        const ci = Math.floor((E - si.sox)/si.srx) - si.sx0, cj = Math.floor((N - si.soy)/si.sry) - si.sy0;
+        if(ci>=0 && cj>=0 && ci<si.sw && cj<si.sh){
+          const c = scl[cj*si.sw+ci];
+          if(c===0 || c===1){ values[k]=NaN; nodata++; continue; }
+          if(c===3 || c===8 || c===9 || c===10 || c===11){ values[k]=NaN; cloud++; continue; }
+        }
+      }
+      const r = Math.max(0, r0-off), n = Math.max(0, n0-off), s = n+r;
+      if(s<=0){ values[k]=NaN; nodata++; continue; }
+      const v = (n-r)/s; values[k]=v; valid.push(v);
+    }
+  }
+  if(inside===0) throw new Error('nenhum pixel de 10 m dentro do talhão — ele é muito pequeno?');
+  const sw = utmToLatLon(ox + x0*rx, oy + y1*ry, zone, south);
+  const ne = utmToLatLon(ox + x1*rx, oy + y0*ry, zone, south);
+  return { values, valid, width:w, height:h, inside, cloud, nodata, bounds:[sw,ne], areaHa: inside*Math.abs(rx*ry)/10000,
+    rgb: rgbData ? {data: rgbData, width:w, height:h} : null };
+}
+
+let generating = false;
+async function gerarNdviGrupo(gi, silent){
+  const g = sceneGroups[gi];
+  const btn = document.querySelector('#sceneRow_'+gi+' button');
+  const msg = document.getElementById('sceneMsg_'+gi);
+  const talhao = document.getElementById('talhaoNome').value.trim() || 'Talhão';
+  const pts = polyPts.slice();
+  if(pts.length<3){ setText('statusSat','Marque o talhão primeiro.', true); return false; }
+  if(btn) btn.disabled = true;
+  let lastErr = null;
+  for(const item of g.items){
+    try{
+      const res = await ndviDoTalhao(item, pts, (s)=>{ if(msg) msg.textContent = s; });
+      const visPct = res.valid.length / res.inside * 100;
+      if(res.valid.length < Math.max(4, res.inside*0.15)){
+        lastErr = new Error(res.cloud > res.nodata ? 'talhão '+fmtNum(100-visPct,0)+'% coberto por nuvem' : 'sem imagem válida sobre o talhão');
+        continue;
+      }
+      addSceneToHistory({date:g.date, talhao, values:res.values, valid:res.valid, width:res.width, height:res.height,
+        source:'sat', cloudPct: res.cloud/res.inside*100, areaHa: res.areaHa, bounds: res.bounds, rgb: res.rgb});
+      if(msg) msg.innerHTML = '<span style="color:var(--green-700);font-weight:600;">✅ No histórico · NDVI médio '+fmtNum(ndviScenes.find(p=>p.date===g.date && p.talhao===talhao).mean,2)+'</span>';
+      if(btn){ btn.textContent = '↻ Gerar de novo'; btn.disabled = false; }
+      if(!silent) setText('statusSat', fmtDateBR(g.date)+' adicionada ao histórico. Gere outras datas ou abra o histórico.');
+      return true;
+    }catch(err){ lastErr = err; }
+  }
+  if(msg) msg.innerHTML = '<span style="color:#c0392b;">⚠️ '+escapeHtml(lastErr ? lastErr.message : 'falhou')+'</span>';
+  if(btn) btn.disabled = false;
+  if(!silent) setText('statusSat','Não deu para gerar '+fmtDateBR(g.date)+': '+(lastErr?lastErr.message:'erro'), true);
+  return false;
+}
+
+document.getElementById('btnGerarTodas').addEventListener('click', async ()=>{
+  if(generating || !sceneGroups.length) return;
+  generating = true;
+  const btn = document.getElementById('btnGerarTodas'); btn.disabled = true;
+  let ok=0, fail=0;
+  for(let gi=0; gi<sceneGroups.length; gi++){
+    setText('statusSat','Gerando '+(gi+1)+' de '+sceneGroups.length+' ('+fmtDateBR(sceneGroups[gi].date)+')…');
+    (await gerarNdviGrupo(gi, true)) ? ok++ : fail++;
+  }
+  setText('statusSat', ok+' data(s) no histórico'+(fail ? ', '+fail+' sem imagem aproveitável (nuvem)' : '')+'. Abra o histórico para comparar.');
+  btn.disabled = false; generating = false;
+});
+
+/* ---------- NDVI sobre o mapa + leitura no ponto do GPS ---------- */
+function showSceneOnMap(idx){
+  const p = ndviScenes[idx]; if(!p || !p.bounds) return;
+  switchTab('tabSat'); initPickerMap();
+  removeOverlay();
+  overlayIdx = idx;
+  overlayLayer = L.imageOverlay(p.canvas.toDataURL('image/png'), [p.bounds[0], p.bounds[1]],
+    {opacity: parseInt(document.getElementById('overlayOpacity').value,10)/100, interactive:false, className:'ndvi-overlay'}).addTo(pickerMap);
+  pickerMap.fitBounds(L.latLngBounds([p.bounds[0], p.bounds[1]]), {padding:[24,24]});
+  document.getElementById('overlayCtl').style.display = 'flex';
+  document.getElementById('overlayLabel').textContent = 'No mapa: NDVI '+p.dateLabel;
+  if(polyLayer) polyLayer.setStyle({fillOpacity:0});
+  setText('statusMap','Toque em "Seguir GPS" e caminhe: o app mostra o NDVI do ponto onde você está.');
+}
+function refreshOverlayImage(){
+  if(overlayLayer && overlayIdx!=null && ndviScenes[overlayIdx]) overlayLayer.setUrl(ndviScenes[overlayIdx].canvas.toDataURL('image/png'));
+}
+function removeOverlay(){
+  if(overlayLayer && pickerMap){ pickerMap.removeLayer(overlayLayer); }
+  overlayLayer = null; overlayIdx = null;
+  document.getElementById('overlayCtl').style.display = 'none';
+  if(polyLayer && polyLayer.setStyle) polyLayer.setStyle({fillOpacity:0.12});
+}
+document.getElementById('btnOverlayOff').addEventListener('click', removeOverlay);
+document.getElementById('overlayOpacity').addEventListener('input', (e)=>{ if(overlayLayer) overlayLayer.setOpacity(parseInt(e.target.value,10)/100); });
+
+function ndviAtLatLon(lat, lon){
+  if(overlayIdx==null) return null;
+  const p = ndviScenes[overlayIdx]; if(!p || !p.bounds) return null;
+  const [s,w] = p.bounds[0], [n,e] = p.bounds[1];
+  if(lat<s || lat>n || lon<w || lon>e) return null;
+  const i = Math.floor((lon-w)/(e-w)*p.width), j = Math.floor((n-lat)/(n-s)*p.height);
+  const v = p.values[j*p.width+i];
+  return isNaN(v) ? null : v;
+}
+redrawPoly();
+</script>
+</body>
+</html>
