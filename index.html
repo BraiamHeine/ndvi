@@ -289,6 +289,8 @@ svg.leaflet-zoom-animated{will-change:transform;}
   .author-sub{font-size:.86rem;color:var(--muted);margin-top:2px;}
   .author-sub a{color:var(--green-700);font-weight:600;text-decoration:none;}
 .trt-lbl span{display:inline-block;white-space:nowrap;background:#ff4fa3;color:#fff;font:600 12px sans-serif;padding:2px 7px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.35);transform:translate(-50%,-50%);}
+.report-card{border:2px solid var(--green-700);}
+.trt-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle;}
 .trt-table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px;}
 .trt-table th,.trt-table td{padding:4px 6px;border-bottom:1px solid #e3ece6;text-align:right;}
 .trt-table th:first-child,.trt-table td:first-child{text-align:left;}
@@ -357,13 +359,12 @@ svg.leaflet-zoom-animated{will-change:transform;}
         <button type="button" class="sec danger" id="btnClearPoly">🗑️ Limpar</button>
       </div>
       <div class="btn-row">
-        <button type="button" class="sec" id="btnSplit">✂️ Dividir em 2 tratamentos</button>
+        <button type="button" class="sec" id="btnSplit">✂️ Dividir em tratamentos</button>
+        <button type="button" class="sec" id="btnSplitUndo" style="display:none;">↩️ Tirar última linha</button>
         <button type="button" class="sec danger" id="btnSplitClear" style="display:none;">Tirar divisão</button>
       </div>
-      <div class="field-row" id="trtNames" style="display:none;">
-        <div><label>Nome do lado A</label><input type="text" id="trtNameA" placeholder="Tratamento A"></div>
-        <div><label>Nome do lado B</label><input type="text" id="trtNameB" placeholder="Tratamento B"></div>
-      </div>
+      <div class="field-row" id="trtNames" style="display:none;"></div>
+      <p class="note" id="trtHint" style="display:none;margin:4px 0 0;">Faixas com o <b>mesmo nome</b> (ex.: Testemunha em cima e embaixo) entram juntas como um tratamento só no NDVI e no relatório.</p>
       <p class="note" id="polyInfo"></p>
       <div class="coord-box" id="talhaoCoordsBox" style="display:none;">
         <span class="ci-or" style="margin:0;width:100%;">Cantos do talhão (latitude,longitude ; ...) — copie e mande por WhatsApp:</span>
@@ -490,6 +491,13 @@ svg.leaflet-zoom-animated{will-change:transform;}
       <button class="primary" id="btnCalc" disabled>Calcular e adicionar ao histórico</button>
       <div class="status" id="status"></div>
     </details>
+
+    <div class="card report-card" id="reportCard">
+      <h2>📑 Relatório completo em PDF</h2>
+      <p class="note" style="margin:0 0 10px;">Um arquivo só, com cada data: <b>imagem real do satélite ao lado do NDVI</b>, dados de vegetação (NDVI, massa verde, solo, área de cada zona), a evolução ao longo dos dias e o que mudou entre as datas. Se o talhão foi dividido, cada faixa e cada tratamento sai calculado à parte, com as linhas rosas nas imagens.</p>
+      <div class="dl"><button class="primary" id="btnRelatorioFim">📑 Gerar relatório completo (PDF)</button></div>
+      <div class="status" id="statusReport"></div>
+    </div>
   </div>
 
   <!-- ===================== ABA FOTO COMUM (VARI) ===================== -->
@@ -1607,12 +1615,32 @@ function niceNdviRange(vals){
   const st = niceStep((hi-lo)/4); lo = Math.floor(lo/st)*st; hi = lo + 4*st;
   return {minV: lo, maxV: hi, vr: hi-lo, dec: st<0.1 ? 2 : 1};
 }
-/* ---------- tratamentos A × B ---------- */
-function trtStats(p, s){
-  const vals = [];
-  let inside = 0;
-  for(let k=0;k<p.trt.side.length;k++){
-    if(p.trt.side[k]!==s) continue;
+/* ---------- tratamentos (faixas do talhão; faixas com o mesmo nome formam um tratamento) ---------- */
+const TRT_COLORS = ['#2d6a4f','#b0306f','#1d6fa5','#c77d00','#6a4c93','#5c5c5c'];
+function trtNorm(t){
+  if(!t) return null;
+  if(!t.linesUtm) t.linesUtm = t.lineUtm ? [t.lineUtm] : [];
+  if(!t.letters) t.letters = t.names.map((_,i)=> 'ABCDEFGH'[i]);
+  return t;
+}
+function trtGroups(p){
+  const t = trtNorm(p.trt), groups = [], map = new Map();
+  t.names.forEach((nm,i)=>{
+    const name = String(nm||'').trim() || ('Tratamento '+t.letters[i]), k = name.toLowerCase();
+    let g = map.get(k);
+    if(!g){ g = {name, idx:[], letters:[]}; map.set(k, g); groups.push(g); }
+    g.idx.push(i+1); g.letters.push(t.letters[i]);
+  });
+  groups.forEach((g,i)=>{ g.label = g.letters.join(' + '); g.color = TRT_COLORS[i % TRT_COLORS.length]; });
+  return groups;
+}
+function trtStats(p, gi){
+  const groups = trtGroups(p), g = typeof gi==='number' ? groups[gi] : gi;
+  const mask = new Uint8Array(256); g.idx.forEach(i=> mask[i] = 1);
+  const vals = []; let inside = 0;
+  const side = p.trt.side;
+  for(let k=0;k<side.length;k++){
+    if(!mask[side[k]]) continue;
     inside++;
     const v = p.values[k]; if(!isNaN(v)) vals.push(v);
   }
@@ -1621,59 +1649,111 @@ function trtStats(p, s){
   const pixHa = p.geo ? Math.abs(p.geo.rx*p.geo.ry)/10000 : null;
   const fake = {sorted, areaHa: pixHa!=null ? inside*pixHa : null};
   const z = sorted.length ? zoneStatsOf(fake) : zoneDefsNdvi.map(()=>({pct:0, ha:0}));
-  return { name: p.trt.names[s-1], letter: s===1?'A':'B', n: sorted.length, inside,
+  return { name: g.name, letter: g.label, color: g.color, n: sorted.length, inside,
     areaHa: fake.areaHa, mean: sorted.length ? sum/sorted.length : NaN, median: sorted.length ? percentile(sorted,0.5) : NaN,
     z, greenPct: z[2].pct + z[3].pct };
 }
-function trtTableHtml(p){
-  const A = trtStats(p,1), B = trtStats(p,2);
-  const row = (k, fa, fb)=> `<tr><td>${k}</td><td>${fa}</td><td>${fb}</td></tr>`;
-  const d = B.mean - A.mean;
-  return `<h2 style="margin-top:10px;">Tratamentos (lado A × lado B)</h2>
-  <table class="trt-table"><tr><th></th><th>A · ${escapeHtml(A.name)}</th><th>B · ${escapeHtml(B.name)}</th></tr>
-  ${row('Área', A.areaHa!=null?fmtNum(A.areaHa,1)+' ha':'—', B.areaHa!=null?fmtNum(B.areaHa,1)+' ha':'—')}
-  ${row('NDVI médio', A.n?fmtNum(A.mean,3):'—', B.n?fmtNum(B.mean,3):'—')}
-  ${row('Mediana', A.n?fmtNum(A.median,3):'—', B.n?fmtNum(B.median,3):'—')}
-  ${row('Massa verde (NDVI 0,4 ou mais)', fmtNum(A.greenPct,1)+'%', fmtNum(B.greenPct,1)+'%')}
-  ${row('Solo / sem vegetação', fmtNum(A.z[0].pct,1)+'%', fmtNum(B.z[0].pct,1)+'%')}
-  </table>
-  ${A.n && B.n ? `<p class="note" style="margin:6px 0 0;">B ${Math.abs(d)<0.01 ? 'está praticamente igual a A' : (d>0?'está ':'está ')+fmtNum(Math.abs(d),3)+(d>0?' acima':' abaixo')+' de A no NDVI médio'} nesta data.</p>` : ''}`;
+function trtAllStats(p){ return trtGroups(p).map(g=> trtStats(p, g)); }
+// tratamento de referência: o que se chama testemunha/controle; se não houver, o primeiro
+function trtRefIndex(S){ const i = S.findIndex(t=> /testemunha|controle|padr[aã]o|check/i.test(t.name)); return i>=0 ? i : 0; }
+function trtDiffPhrase(t, ref){
+  const d = t.mean - ref.mean;
+  return Math.abs(d) < 0.01 ? 'praticamente igual a '+ref.name : fmtNum(Math.abs(d),3)+(d>0 ? ' acima de ' : ' abaixo de ')+ref.name;
 }
-// desenha a linha de divisão e as letras A/B sobre uma imagem desenhada no PDF
+function trtTableHtml(p){
+  const S = trtAllStats(p);
+  const head = S.map(t=> `<th><span class="trt-dot" style="background:${t.color}"></span>${t.letter} · ${escapeHtml(t.name)}</th>`).join('');
+  const row = (k, f)=> `<tr><td>${k}</td>${S.map(t=>`<td>${f(t)}</td>`).join('')}</tr>`;
+  const ri = trtRefIndex(S), ref = S[ri];
+  const notes = ref.n ? S.filter((t,i)=> i!==ri && t.n).map(t=> `${escapeHtml(t.letter+' · '+t.name)}: NDVI médio ${trtDiffPhrase(t, ref)} nesta data.`) : [];
+  return `<h2 style="margin-top:10px;">Tratamentos (cada faixa calculada à parte)</h2>
+  <div style="overflow-x:auto;"><table class="trt-table"><tr><th></th>${head}</tr>
+  ${row('Área', t=> t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha' : '—')}
+  ${row('NDVI médio', t=> t.n ? fmtNum(t.mean,3) : '—')}
+  ${row('Mediana', t=> t.n ? fmtNum(t.median,3) : '—')}
+  ${row('Massa verde (NDVI 0,4 ou mais)', t=> fmtNum(t.greenPct,1)+'%')}
+  ${row('Solo / sem vegetação', t=> fmtNum(t.z[0].pct,1)+'%')}
+  </table></div>
+  ${notes.length ? `<p class="note" style="margin:6px 0 0;">${notes.join('<br>')}</p>` : ''}`;
+}
+// desenha as linhas de divisão e a letra de cada faixa sobre uma imagem desenhada no PDF
 function drawTrtOnCanvas(g, p, x, y, sx, sy){
   if(!p.trt || !p.geo) return;
-  const l = p.trt.lineUtm, geo = p.geo;
+  const t = trtNorm(p.trt), geo = p.geo;
   const px = (E,N)=> [x + (E-geo.e0)/geo.rx*sx, y + (N-geo.n0)/geo.ry*sy];
-  const a = px(l[0][0], l[0][1]), b = px(l[1][0], l[1][1]);
-  const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy)||1;
-  const W = p.width*sx, H = p.height*sy, big = (W+H)*2/len;
+  const W = p.width*sx, H = p.height*sy;
   g.save(); g.beginPath(); g.rect(x, y, W, H); g.clip();
   g.strokeStyle = '#ff4fa3'; g.lineWidth = 4; g.setLineDash([12,8]);
-  g.beginPath(); g.moveTo(a[0]-dx*big, a[1]-dy*big); g.lineTo(b[0]+dx*big, b[1]+dy*big); g.stroke(); g.setLineDash([]);
-  // letra no centro de cada lado
-  [1,2].forEach(s=>{
-    let si=0, sj=0, n=0;
-    for(let k=0;k<p.trt.side.length;k++){ if(p.trt.side[k]===s){ si += k%p.width; sj += Math.floor(k/p.width); n++; } }
-    if(!n) return;
-    const cx = x + (si/n+0.5)*sx, cy = y + (sj/n+0.5)*sy;
+  t.linesUtm.forEach(l=>{
+    const a = px(l[0][0], l[0][1]), b = px(l[1][0], l[1][1]);
+    const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy)||1, big = (W+H)*2/len;
+    g.beginPath(); g.moveTo(a[0]-dx*big, a[1]-dy*big); g.lineTo(b[0]+dx*big, b[1]+dy*big); g.stroke();
+  });
+  g.setLineDash([]);
+  // letra no meio de cada faixa (no pixel da faixa mais perto do centro dela)
+  const n = t.names.length, si = new Float64Array(n+1), sj = new Float64Array(n+1), cnt = new Float64Array(n+1);
+  for(let k=0;k<t.side.length;k++){ const s = t.side[k]; if(!s) continue; si[s] += k%p.width; sj[s] += Math.floor(k/p.width); cnt[s]++; }
+  for(let s=1;s<=n;s++){
+    if(!cnt[s]) continue;
+    let ci = si[s]/cnt[s], cj = sj[s]/cnt[s], bd = Infinity, bi = ci, bj = cj;
+    for(let k=0;k<t.side.length;k++){ if(t.side[k]!==s) continue; const ii = k%p.width, jj = Math.floor(k/p.width), d = (ii-ci)**2+(jj-cj)**2; if(d<bd){ bd=d; bi=ii; bj=jj; } }
+    const cx = x + (bi+0.5)*sx, cy = y + (bj+0.5)*sy;
     g.fillStyle = '#ff4fa3'; g.beginPath(); g.arc(cx, cy, 18, 0, Math.PI*2); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
     g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(s===1?'A':'B', cx, cy+1); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  });
+    g.fillText(t.letters[s-1], cx, cy+1); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
   g.restore();
+}
+function fitText(g, text, maxW){
+  if(g.measureText(text).width <= maxW) return text;
+  let s = text; while(s.length>1 && g.measureText(s+'…').width > maxW) s = s.slice(0,-1);
+  return s+'…';
+}
+// tabela de dados de vegetação por tratamento (usada em cada página de data)
+function pdfTrtTable(g, p, y){
+  const S = trtAllStats(p);
+  const cols = [['Tratamento', 340], ['Área', 130], ['NDVI médio', 150], ['Mediana', 130], ['Massa verde', 160], ['Solo', 120]];
+  const kW = (PDF_W-2*PDF_M) / cols.reduce((a,c)=> a+c[1], 0); cols.forEach(c=> c[1] = Math.floor(c[1]*kW));
+  const x0 = PDF_M, rowH = 36;
+  let x = x0;
+  g.fillStyle = '#e8f5ec'; g.fillRect(x0, y, PDF_W-2*PDF_M, rowH);
+  g.fillStyle = PDF_G; g.font = 'bold 16px sans-serif';
+  cols.forEach(([h,w],i)=>{ if(i) { g.textAlign='right'; g.fillText(h, x+w-10, y+24); g.textAlign='left'; } else g.fillText(h, x+10, y+24); x += w; });
+  y += rowH;
+  const ri = trtRefIndex(S);
+  S.forEach((t,r)=>{
+    x = x0;
+    if(r%2) { g.fillStyle = '#f7faf8'; g.fillRect(x0, y, PDF_W-2*PDF_M, rowH); }
+    g.fillStyle = t.color; g.beginPath(); g.arc(x+18, y+18, 7, 0, Math.PI*2); g.fill();
+    g.fillStyle = '#25332b'; g.font = 'bold 16px sans-serif';
+    g.fillText(fitText(g, t.letter+' · '+t.name, cols[0][1]-40), x+32, y+24);
+    x += cols[0][1];
+    g.font = '16px sans-serif';
+    const vals = [t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha' : '—', t.n ? fmtNum(t.mean,3) : '—', t.n ? fmtNum(t.median,3) : '—', pctTxt(t.greenPct), pctTxt(t.z[0].pct)];
+    vals.forEach((v,i)=>{ const w = cols[i+1][1]; g.textAlign='right'; g.fillText(v, x+w-10, y+24); g.textAlign='left'; x += w; });
+    y += rowH;
+  });
+  g.strokeStyle = '#d7e3db'; g.lineWidth = 1; g.strokeRect(x0, y - rowH*(S.length+1), PDF_W-2*PDF_M, rowH*(S.length+1));
+  const ref = S[ri];
+  if(S.length>1 && ref.n){
+    y += 26; g.fillStyle = PDF_MU; g.font = '15px sans-serif';
+    const txt = S.filter((t,i)=> i!==ri && t.n).map(t=> t.letter+' · '+t.name+': '+trtDiffPhrase(t, ref)).join('   ·   ');
+    y = wrapText(g, 'NDVI médio comparado com '+ref.name+' — '+txt+'.', PDF_M, y, PDF_W-2*PDF_M, 21);
+  }
+  return y;
 }
 function pdfTreatmentsPage(list){
   const withT = list.filter(p=> p.trt);
   if(!withT.length) return null;
   const last = withT[withT.length-1];
-  const A = trtStats(last,1), B = trtStats(last,2);
+  const S = trtAllStats(last), NG = S.length;
   const {c, g} = pdfNewPage();
   let y = pdfHeader(g, 'Comparação de tratamentos — '+(last.talhao||'Talhão'),
-    'A · '+A.name+'   ×   B · '+B.name+'   ·   última data: '+fmtDateBR(last.date)+'   ·   cada lado calculado à parte');
+    S.map(t=> t.letter+' · '+t.name).join('   ×   ')+'   ·   última data: '+fmtDateBR(last.date)+'   ·   cada faixa calculada à parte');
   // imagens
   const rgbC = rgbCanvasOf(last), ndC = ndviFixedCanvas(last);
-  const gap = 30, boxH = 470, boxW = rgbC ? Math.floor((PDF_W-2*PDF_M-gap)/2) : PDF_W-2*PDF_M;
+  const gap = 30, boxH = NG>2 ? 400 : 460, boxW = rgbC ? Math.floor((PDF_W-2*PDF_M-gap)/2) : PDF_W-2*PDF_M;
   const r1 = pdfDrawImage(g, ndC, 'NDVI (escala fixa 0 a 1) com a divisão', PDF_M, y, boxW, boxH);
   drawTrtOnCanvas(g, last, r1.x, r1.y, r1.w/last.width, r1.h/last.height);
   let bottom = r1.y + r1.h;
@@ -1682,42 +1762,45 @@ function pdfTreatmentsPage(list){
     drawTrtOnCanvas(g, last, r2.x, r2.y, r2.w/last.width, r2.h/last.height);
     bottom = Math.max(bottom, r2.y+r2.h);
   }
-  y = bottom + 46;
+  y = bottom + 40;
   // caixas lado a lado
-  const bw = Math.floor((PDF_W-2*PDF_M-24)/2);
-  [A,B].forEach((t,i)=>{
-    const bx = PDF_M + i*(bw+24);
-    g.fillStyle = '#fdeef6'; g.fillRect(bx, y, bw, 150);
-    g.fillStyle = '#b0306f'; g.font = 'bold 21px sans-serif'; g.fillText(t.letter+' · '+t.name, bx+18, y+34);
-    g.fillStyle = PDF_G; g.font = 'bold 40px sans-serif'; g.fillText(t.n ? fmtNum(t.mean,3) : '—', bx+18, y+86);
-    g.fillStyle = PDF_MU; g.font = '16px sans-serif'; g.fillText('NDVI médio · mediana '+(t.n?fmtNum(t.median,3):'—'), bx+18, y+112);
-    g.fillText((t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha · ' : '')+'massa verde '+pctTxt(t.greenPct), bx+18, y+136);
+  const bgap = 18, bw = Math.floor((PDF_W-2*PDF_M-bgap*(NG-1))/NG), small = NG>2;
+  S.forEach((t,i)=>{
+    const bx = PDF_M + i*(bw+bgap);
+    g.fillStyle = '#f4f7f5'; g.fillRect(bx, y, bw, 150);
+    g.fillStyle = t.color; g.fillRect(bx, y, 8, 150);
+    g.font = 'bold '+(small?18:21)+'px sans-serif'; g.fillText(fitText(g, t.letter+' · '+t.name, bw-34), bx+22, y+34);
+    g.fillStyle = PDF_G; g.font = 'bold '+(small?34:40)+'px sans-serif'; g.fillText(t.n ? fmtNum(t.mean,3) : '—', bx+22, y+84);
+    g.fillStyle = PDF_MU; g.font = (small?'14px':'16px')+' sans-serif';
+    g.fillText(fitText(g, 'NDVI médio · mediana '+(t.n?fmtNum(t.median,3):'—'), bw-34), bx+22, y+110);
+    g.fillText(fitText(g, (t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha · ' : '')+'massa verde '+pctTxt(t.greenPct), bw-34), bx+22, y+134);
   });
-  y += 190;
-  // barras de cobertura A × B
+  y += 188;
+  // barras de cobertura por tratamento
   y = pdfSectionTitle(g, 'Cobertura de cada tratamento ('+fmtDateBR(last.date)+')', y); y += 16;
   const labels = ['Solo','Esparsa','Moderada','Densa'];
-  const bx0 = PDF_M+150, bwid = PDF_W-PDF_M-bx0-170;
+  const bh = NG>2 ? 18 : 24;
+  const bx0 = PDF_M+190, bwid = PDF_W-PDF_M-bx0-170;
   labels.forEach((lb,i)=>{
-    g.fillStyle = '#333'; g.font = '17px sans-serif'; g.fillText(lb, PDF_M, y+30);
-    [A,B].forEach((t,k)=>{
-      const yy = y + k*24;
+    g.fillStyle = '#333'; g.font = '17px sans-serif'; g.fillText(lb, PDF_M, y + 8 + bh*NG/2 + 6);
+    S.forEach((t,k)=>{
+      const yy = y + k*bh;
       const rgb = zoneColorRgb(i);
-      g.fillStyle = '#eef3ef'; g.fillRect(bx0, yy+8, bwid, 18);
-      g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(bx0, yy+8, bwid*t.z[i].pct/100, 18);
-      g.fillStyle = '#b0306f'; g.font = 'bold 14px sans-serif'; g.fillText(t.letter, bx0-22, yy+23);
-      g.fillStyle = '#333'; g.font = '15px sans-serif';
-      g.fillText(pctTxt(t.z[i].pct)+(t.z[i].ha!=null ? ' · '+fmtNum(t.z[i].ha,1)+' ha' : ''), bx0+bwid+12, yy+23);
+      g.fillStyle = '#eef3ef'; g.fillRect(bx0, yy+8, bwid, bh-6);
+      g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(bx0, yy+8, bwid*t.z[i].pct/100, bh-6);
+      g.fillStyle = t.color; g.font = 'bold 13px sans-serif'; g.textAlign = 'right'; g.fillText(t.letter, bx0-8, yy+bh); g.textAlign = 'left';
+      g.fillStyle = '#333'; g.font = '14px sans-serif';
+      g.fillText(pctTxt(t.z[i].pct)+(t.z[i].ha!=null ? ' · '+fmtNum(t.z[i].ha,1)+' ha' : ''), bx0+bwid+12, yy+bh);
     });
-    y += 62;
+    y += bh*NG + 16;
   });
-  y += 34;
-  // evolução A × B
-  if(withT.length>1 && y < PDF_H-420){
+  y += 30;
+  // evolução por tratamento
+  if(withT.length>1 && y < PDF_H-400){
     y = pdfSectionTitle(g, 'NDVI médio de cada tratamento ao longo das datas', y); y += 14;
-    const SA = withT.map(p=>trtStats(p,1)), SB = withT.map(p=>trtStats(p,2));
-    const x0 = PDF_M+60, x1 = PDF_W-PDF_M-30, h = 220, yb = y+h;
-    const vals = SA.concat(SB).filter(t=>t.n).map(t=>t.mean);
+    const SS = withT.map(p=> trtAllStats(p));
+    const x0 = PDF_M+60, x1 = PDF_W-PDF_M-30, h = Math.min(220, PDF_H-y-250), yb = y+h;
+    const vals = [].concat(...SS).filter(t=>t.n).map(t=>t.mean);
     const {minV, vr, dec} = niceNdviRange(vals);
     const t0 = Date.parse(withT[0].date), tr = (Date.parse(withT[withT.length-1].date)-t0)||1;
     const X = (p)=> x0+30 + (Date.parse(p.date)-t0)/tr*(x1-x0-60), Y = (v)=> yb - (v-minV)/vr*h;
@@ -1725,28 +1808,31 @@ function pdfTreatmentsPage(list){
     for(let k=0;k<=4;k++){ const v = minV+vr*k/4, yy = Y(v); g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.fillStyle='#6b7d72'; g.textAlign='right'; g.fillText(fmtNum(v,dec), x0-8, yy+5); }
     g.textAlign = 'center';
     withT.forEach(p=>{ g.fillStyle = '#6b7d72'; g.fillText(fmtDateBR(p.date).slice(0,5), X(p), yb+22); });
-    [[SA,'#2d6a4f','A'],[SB,'#b0306f','B']].forEach(([S,col,lt])=>{
-      g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); let started = false;
-      S.forEach((t,i)=>{ if(!t.n) return; const xx = X(withT[i]), yy = Y(t.mean); if(started) g.lineTo(xx,yy); else { g.moveTo(xx,yy); started = true; } });
+    S.forEach((ref,gi)=>{
+      // a mesma série = o mesmo nome de tratamento em cada data
+      const ser = SS.map(arr=> arr.find(t=> t.name.toLowerCase()===ref.name.toLowerCase()) || {n:0});
+      g.strokeStyle = ref.color; g.lineWidth = 3; g.beginPath(); let started = false;
+      ser.forEach((t,i)=>{ if(!t.n) return; const xx = X(withT[i]), yy = Y(t.mean); if(started) g.lineTo(xx,yy); else { g.moveTo(xx,yy); started = true; } });
       g.stroke();
-      S.forEach((t,i)=>{ if(!t.n) return; g.fillStyle = col; g.beginPath(); g.arc(X(withT[i]), Y(t.mean), 5, 0, Math.PI*2); g.fill(); });
+      ser.forEach((t,i)=>{ if(!t.n) return; g.fillStyle = ref.color; g.beginPath(); g.arc(X(withT[i]), Y(t.mean), 5, 0, Math.PI*2); g.fill(); });
     });
     g.textAlign = 'left'; g.lineWidth = 1;
     g.font = 'bold 15px sans-serif';
-    g.fillStyle = '#2d6a4f'; g.fillRect(x0, yb+36, 22, 6); g.fillText('A · '+A.name, x0+30, yb+44);
-    const wA = g.measureText('A · '+A.name).width;
-    g.fillStyle = '#b0306f'; g.fillRect(x0+60+wA, yb+36, 22, 6); g.fillText('B · '+B.name, x0+90+wA, yb+44);
+    let lx = x0;
+    S.forEach(t=>{ const lb = t.letter+' · '+t.name; g.fillStyle = t.color; g.fillRect(lx, yb+36, 22, 6); g.fillText(lb, lx+30, yb+44); lx += 30 + g.measureText(lb).width + 30; });
     y = yb + 80;
   }
   // leitura
-  if(A.n && B.n && y < PDF_H-150){
+  const ri = trtRefIndex(S), ref = S[ri];
+  if(NG>1 && ref.n && y < PDF_H-150){
     y = pdfSectionTitle(g, 'Leitura', y); y += 12;
-    const d = B.mean - A.mean, dg = B.greenPct - A.greenPct;
+    const best = S.filter(t=>t.n).reduce((a,b)=> b.mean>a.mean ? b : a);
+    const others = S.filter((t,i)=> i!==ri && t.n);
     const lines = [
-      'Na última data, '+(Math.abs(d) < 0.02 ? 'os dois tratamentos estão com NDVI médio praticamente igual ('+fmtNum(A.mean,2)+' e '+fmtNum(B.mean,2)+').'
-        : (d>0 ? 'B' : 'A')+' está à frente no NDVI médio: '+fmtNum(Math.max(A.mean,B.mean),2)+' contra '+fmtNum(Math.min(A.mean,B.mean),2)+' (diferença de '+fmtNum(Math.abs(d),2)+').'),
-      'Massa verde: A '+pctTxt(A.greenPct)+' e B '+pctTxt(B.greenPct)+(Math.abs(dg)>=3 ? ' ('+fmtNum(Math.abs(dg),1)+' pontos a favor de '+(dg>0?'B':'A')+').' : ' (diferença pequena).'),
-      'Compare sempre na mesma data e com pouca nuvem; diferença de solo, relevo ou data de plantio entre os lados também muda o NDVI.'
+      'Na última data, '+(others.every(t=> Math.abs(t.mean-ref.mean)<0.02) ? 'os tratamentos estão com NDVI médio praticamente igual.' : best.letter+' · '+best.name+' está à frente no NDVI médio ('+fmtNum(best.mean,2)+').'),
+      'Comparado com '+ref.name+' ('+fmtNum(ref.mean,2)+'): '+others.map(t=> t.name+' '+trtDiffPhrase(t, ref).replace(' de '+ref.name, '')).join('; ')+'.',
+      'Massa verde: '+S.map(t=> t.name+' '+pctTxt(t.greenPct)).join(' · ')+'.',
+      'Compare sempre na mesma data e com pouca nuvem; diferença de solo, relevo ou data de plantio entre as faixas também muda o NDVI.'
     ];
     g.font = '18px sans-serif';
     lines.forEach(t=>{ if(y > PDF_H-110) return; g.fillStyle = PDF_G; g.beginPath(); g.arc(PDF_M+6, y-6, 4, 0, Math.PI*2); g.fill(); g.fillStyle = '#25332b'; y = wrapText(g, t, PDF_M+22, y, PDF_W-2*PDF_M-22, 25) + 4; });
@@ -2005,6 +2091,8 @@ function pdfScenePage(p){
   });
   y += 14 + 4*40 + 24;
 
+  if(p.trt){ y = pdfSectionTitle(g, 'Dados de cada tratamento nesta data', y); y = pdfTrtTable(g, p, y+14) + 26; }
+
   const inFlags = p.geo ? flags.map((f,i)=>({f,i})).filter(({f})=>{ const [x,yv]=flagPixel(p.geo,f.lat,f.lon); return x>=-0.5&&yv>=-0.5&&x<=p.width+0.5&&yv<=p.height+0.5; }) : [];
   if(inFlags.length && y < PDF_H-200){
     y = pdfSectionTitle(g, 'Pontos marcados no campo (GPS)', y); y += 18;
@@ -2225,23 +2313,25 @@ function buildLaudoPdf(talhao){
   const filename = 'Laudo_NDVI_'+slugify(talhao)+'_'+d0+(d1!==d0 ? '_a_'+d1 : '')+'.pdf';
   return { bytes: canvasesToPdfBytes(pages, 'Laudo NDVI — '+(talhao||'Talhão')), filename, pages: pages.length };
 }
-document.getElementById('btnLaudoPdf').addEventListener('click', async ()=>{
-  if(!ndviScenes.length){ setText('statusExport', 'Gere ou carregue pelo menos uma data primeiro.', true); return; }
-  const btn = document.getElementById('btnLaudoPdf'); btn.disabled = true;
+async function runLaudoPdf(btnId, st){
+  if(!ndviScenes.length){ setText(st, 'Ainda não há datas no histórico. Marque o talhão (e a divisão, se quiser) na aba Talhão + satélite, gere o NDVI das datas e volte aqui para gerar o relatório.', true); return; }
+  const btn = document.getElementById(btnId); btn.disabled = true;
   try{
     const names = talhaoGroups();
     for(let i=0;i<names.length;i++){
-      setText('statusExport', 'Montando o laudo em PDF'+(names.length>1 ? ' ('+(i+1)+' de '+names.length+')' : '')+'…');
+      setText(st, 'Montando o relatório em PDF'+(names.length>1 ? ' ('+(i+1)+' de '+names.length+')' : '')+'…');
       await new Promise(r=>setTimeout(r, 30));
       const out = buildLaudoPdf(names[i]);
-      if(out) await saveFile(out.filename, new Blob([out.bytes], {type:'application/pdf'}), 'statusExport');
+      if(out) await saveFile(out.filename, new Blob([out.bytes], {type:'application/pdf'}), st);
       await new Promise(r=>setTimeout(r, 450));
     }
-    setText('statusExport', names.length > 1 ? names.length+' laudos em PDF gerados (um por talhão).' : 'Laudo em PDF gerado.');
+    setText(st, names.length > 1 ? names.length+' relatórios em PDF gerados (um por talhão).' : 'Relatório em PDF gerado.');
   }catch(err){
-    setText('statusExport', 'Não foi possível gerar o PDF: '+(err && err.message ? err.message : err), true);
+    setText(st, 'Não foi possível gerar o PDF: '+(err && err.message ? err.message : err), true);
   }finally{ btn.disabled = false; }
-});
+}
+document.getElementById('btnLaudoPdf').addEventListener('click', ()=> runLaudoPdf('btnLaudoPdf', 'statusExport'));
+document.getElementById('btnRelatorioFim').addEventListener('click', ()=> runLaudoPdf('btnRelatorioFim', 'statusReport'));
 
 document.getElementById('btnExportAll').addEventListener('click', async ()=>{
   if(!ndviScenes.length) return;
@@ -2919,8 +3009,9 @@ function addPolyPoint(lat, lon){ polyPts.push([lat,lon]); redrawPoly(); }
 function setPolygon(pts, name, split){
   polyPts = pts.map(p=>[p[0],p[1]]);
   if(typeof clearSplit==='function'){
-    splitPts = (split && split.line && split.line.length===2) ? split.line.map(p=>[p[0],p[1]]) : [];
-    if(split && split.names){ document.getElementById('trtNameA').value = split.names[0]||''; document.getElementById('trtNameB').value = split.names[1]||''; }
+    splitPending = [];
+    splitLines = !split ? [] : (split.lines ? split.lines : (split.line ? [split.line] : [])).filter(l=>l && l.length===2).map(l=> l.map(p=>[p[0],p[1]]));
+    splitNames = (split && split.names) ? split.names.slice() : [];
     setSplitMode(false);
   }
   setDrawing(false);
@@ -2943,84 +3034,175 @@ document.getElementById('btnClearPoly').addEventListener('click', ()=>{
   document.getElementById('sceneList').innerHTML=''; document.getElementById('satBatch').style.display='none';
 });
 
-/* ---------- Dividir o talhão em 2 tratamentos (linha de divisão) ---------- */
-let splitMode = false, splitPts = [], splitLayer = null;
-function trtNames(){
-  const a = (document.getElementById('trtNameA').value||'').trim() || 'Tratamento A';
-  const b = (document.getElementById('trtNameB').value||'').trim() || 'Tratamento B';
-  return [a, b];
-}
-// lado de um ponto em relação à linha (1 = A, 2 = B); funciona em lat/lon e em UTM
+/* ---------- Dividir o talhão em tratamentos (até 2 linhas de divisão = até 4 faixas) ---------- */
+const SPLIT_MAX_LINES = 2;
+const TRT_LETTERS = 'ABCDEFGH';
+let splitMode = false, splitLines = [], splitPending = [], splitNames = [], splitLayer = null;
+// lado de um ponto em relação à linha (1 ou 2); funciona em lat/lon (x=lon, y=lat) e em UTM (x=E, y=N)
 function splitSide(x, y, l){
   const cr = (l[1][0]-l[0][0])*(y-l[0][1]) - (l[1][1]-l[0][1])*(x-l[0][0]);
   return cr >= 0 ? 1 : 2;
 }
-function redrawSplit(){
+// chave da faixa: o lado do ponto em relação a cada linha, em ordem (ex.: "12")
+function splitKey(x, y, lines){ let k = ''; for(const l of lines) k += splitSide(x, y, l); return k; }
+// faixas do talhão (pts e linhas em [lat,lon]): amostra pontos dentro do talhão e agrupa pelo lado de cada linha.
+// Ordem das letras: de cima para baixo (ou da esquerda para a direita), conforme a 1ª linha.
+function trtRegions(pts, lines){
+  if(!lines || !lines.length || !pts || pts.length<3) return [];
+  const LL = lines.map(l=> l.map(p=>[p[1],p[0]]));
+  const poly = pts.map(p=>[p[1],p[0]]);
+  let mnx=Infinity, mxx=-Infinity, mny=Infinity, mxy=-Infinity;
+  poly.forEach(([x,y])=>{ if(x<mnx)mnx=x; if(x>mxx)mxx=x; if(y<mny)mny=y; if(y>mxy)mxy=y; });
+  const N = 90, acc = {}; let tot = 0;
+  for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+    const x = mnx+(i+0.5)/N*(mxx-mnx), y = mny+(j+0.5)/N*(mxy-mny);
+    if(!pointInPoly(x, y, poly)) continue;
+    const k = splitKey(x, y, LL); tot++;
+    const a = acc[k] || (acc[k] = {key:k, n:0, sx:0, sy:0}); a.n++; a.sx += x; a.sy += y;
+  }
+  if(!tot) return [];
+  const cosL = Math.cos(((mny+mxy)/2)*Math.PI/180);
+  const regs = Object.values(acc).filter(a=> a.n >= Math.max(3, tot*0.01)).map(a=>{
+    // ponto do rótulo: a amostra da faixa mais perto do centro dela (fica sempre dentro da faixa)
+    const cx = a.sx/a.n, cy = a.sy/a.n;
+    return {key:a.key, lat:cy, lon:cx, n:a.n, frac:a.n/tot};
+  });
+  regs.forEach(r=>{
+    let best = null, bd = Infinity;
+    for(let j=0;j<N;j++) for(let i=0;i<N;i++){
+      const x = mnx+(i+0.5)/N*(mxx-mnx), y = mny+(j+0.5)/N*(mxy-mny);
+      const d = ((x-r.lon)*cosL)**2 + (y-r.lat)**2;
+      if(d >= bd) continue;
+      if(!pointInPoly(x, y, poly) || splitKey(x, y, LL)!==r.key) continue;
+      bd = d; best = [y, x];
+    }
+    if(best){ r.lat = best[0]; r.lon = best[1]; }
+  });
+  const l0 = lines[0];
+  const dLa = l0[1][0]-l0[0][0], dLo = (l0[1][1]-l0[0][1])*cosL;
+  let nx = -dLa, ny = dLo;          // normal da 1ª linha (x = leste, y = norte)
+  if(Math.abs(ny) >= Math.abs(nx)){ if(ny<0){ nx=-nx; ny=-ny; } } else { if(nx>0){ nx=-nx; ny=-ny; } }
+  const proj = r=> nx*r.lon*cosL + ny*r.lat;
+  regs.sort((a,b)=> proj(b)-proj(a) || (a.lon-b.lon));
+  return regs.map((r,i)=> Object.assign(r, {letter: TRT_LETTERS[i]}));
+}
+function trtNames(n){
+  const out = [];
+  for(let i=0;i<n;i++){ const v = (splitNames[i]||'').trim(); out.push(v || 'Tratamento '+TRT_LETTERS[i]); }
+  return out;
+}
+function renderTrtInputs(n){
+  const box = document.getElementById('trtNames');
+  if(box.childElementCount !== n){
+    box.innerHTML = Array.from({length:n}, (_,i)=>
+      `<div><label>Nome da faixa ${TRT_LETTERS[i]}</label><input type="text" data-trt="${i}" placeholder="Tratamento ${TRT_LETTERS[i]}"></div>`).join('');
+    box.querySelectorAll('input').forEach(inp=> inp.addEventListener('input', ()=>{ splitNames[+inp.dataset.trt] = inp.value; drawSplitLayer(); }));
+  }
+  box.querySelectorAll('input').forEach(inp=>{ if(document.activeElement!==inp) inp.value = splitNames[+inp.dataset.trt]||''; });
+}
+function updateSplitBtn(){
+  const b = document.getElementById('btnSplit');
+  b.classList.toggle('on', splitMode);
+  b.textContent = splitMode ? '✖ Cancelar linha'
+    : !splitLines.length ? '✂️ Dividir em tratamentos'
+    : splitLines.length < SPLIT_MAX_LINES ? '➕ Mais uma linha de divisão' : '✂️ Refazer divisão';
+}
+function drawSplitLayer(regs){
   if(!pickerMap) return;
   if(splitLayer){ pickerMap.removeLayer(splitLayer); splitLayer = null; }
-  const box = document.getElementById('trtNames'), clr = document.getElementById('btnSplitClear');
-  box.style.display = (splitPts.length===2 || splitMode) ? 'grid' : 'none';
-  clr.style.display = splitPts.length ? '' : 'none';
-  if(!splitPts.length) return;
+  if(!splitLines.length && !splitPending.length) return;
+  regs = regs || trtRegions(polyPts, splitLines);
   splitLayer = L.layerGroup().addTo(pickerMap);
-  splitPts.forEach(pt=> L.circleMarker(pt, {radius:5, color:'#fff', weight:2, fillColor:'#ff4fa3', fillOpacity:1, interactive:false}).addTo(splitLayer));
-  if(splitPts.length===2){
-    const [p1, p2] = splitPts;
+  splitLines.forEach(([p1,p2])=>{
     const dLa = p2[0]-p1[0], dLo = p2[1]-p1[1];
     const ext = [[p1[0]-dLa*3, p1[1]-dLo*3], [p2[0]+dLa*3, p2[1]+dLo*3]];
     L.polyline(ext, {color:'#ff4fa3', weight:3, dashArray:'8 6', interactive:false}).addTo(splitLayer);
-    // rótulos A e B dos dois lados do meio da linha
-    const mLa = (p1[0]+p2[0])/2, mLo = (p1[1]+p2[1])/2, len = Math.hypot(dLa, dLo) || 1e-6;
-    const off = len*0.18, nLa = -dLo/len*off, nLo = dLa/len*off; // perpendicular
-    const names = trtNames();
-    const cand = [[mLa+nLa, mLo+nLo], [mLa-nLa, mLo-nLo]];
-    cand.forEach(pt=>{
-      const s = splitSide(pt[1], pt[0], [[p1[1],p1[0]],[p2[1],p2[0]]]);
-      L.marker(pt, {interactive:false, icon: L.divIcon({className:'trt-lbl', html:'<span>'+(s===1?'A':'B')+' · '+escapeHtml(names[s-1])+'</span>', iconSize:null})}).addTo(splitLayer);
-    });
+    [p1,p2].forEach(pt=> L.circleMarker(pt, {radius:5, color:'#fff', weight:2, fillColor:'#ff4fa3', fillOpacity:1, interactive:false}).addTo(splitLayer));
+  });
+  splitPending.forEach(pt=> L.circleMarker(pt, {radius:6, color:'#fff', weight:2, fillColor:'#ff4fa3', fillOpacity:1, interactive:false}).addTo(splitLayer));
+  if(regs.length>=2){
+    const names = trtNames(regs.length);
+    regs.forEach((r,i)=> L.marker([r.lat, r.lon], {interactive:false, icon: L.divIcon({className:'trt-lbl',
+      html:'<span>'+r.letter+' · '+escapeHtml(names[i])+'</span>', iconSize:null})}).addTo(splitLayer));
   }
 }
-function setSplitMode(on){
-  splitMode = on;
-  const b = document.getElementById('btnSplit');
-  b.classList.toggle('on', on);
-  b.textContent = on ? '✖ Cancelar divisão' : '✂️ Dividir em 2 tratamentos';
-  redrawSplit();
+function redrawSplit(){
+  const regs = trtRegions(polyPts, splitLines);
+  const box = document.getElementById('trtNames');
+  box.style.display = regs.length>=2 ? 'grid' : 'none';
+  document.getElementById('trtHint').style.display = regs.length>=3 ? '' : 'none';
+  document.getElementById('btnSplitClear').style.display = (splitLines.length || splitPending.length) ? '' : 'none';
+  document.getElementById('btnSplitUndo').style.display = splitLines.length>=2 ? '' : 'none';
+  renderTrtInputs(regs.length>=2 ? regs.length : 0);
+  updateSplitBtn();
+  drawSplitLayer(regs);
 }
-function clearSplit(){ splitPts = []; setSplitMode(false); }
+function setSplitMode(on){ splitMode = on; if(!on) splitPending = []; redrawSplit(); }
+function clearSplit(){ splitLines = []; splitPending = []; splitNames = []; setSplitMode(false); }
+function splitSummary(regs){
+  const names = trtNames(regs.length), groups = [];
+  names.forEach((n,i)=>{ const g = groups.find(x=> x.n.toLowerCase()===n.toLowerCase()); if(g) g.l.push(regs[i].letter); else groups.push({n, l:[regs[i].letter]}); });
+  return regs.length+' faixas'+(groups.length<regs.length ? ' em '+groups.length+' tratamentos ('+groups.map(g=> g.l.join('+')+' '+g.n).join(', ')+')' : '');
+}
 document.getElementById('btnSplit').addEventListener('click', ()=>{
   initPickerMap();
-  if(splitMode){ setSplitMode(false); setText('statusMap', splitPts.length===2 ? 'Divisão mantida.' : ''); return; }
-  if(polyPts.length<3){ setText('statusMap','Desenhe ou carregue o talhão primeiro; depois divida em dois tratamentos.', true); return; }
+  if(splitMode){ setSplitMode(false); setText('statusMap', splitLines.length ? 'Divisão mantida.' : ''); return; }
+  if(polyPts.length<3){ setText('statusMap','Desenhe ou carregue o talhão primeiro; depois divida em tratamentos.', true); return; }
   if(drawing) setDrawing(false);
-  splitPts = []; setSplitMode(true);
-  setText('statusMap','Toque em 2 pontos no mapa para traçar a linha que separa os tratamentos (pode ser por fora do talhão, a linha se estende).');
+  if(splitLines.length >= SPLIT_MAX_LINES){ splitLines = []; splitNames = []; }
+  splitPending = []; setSplitMode(true);
+  setText('statusMap', splitLines.length
+    ? 'Toque em 2 pontos para a 2ª linha rosa (ex.: tratamento no meio, testemunha em cima e embaixo).'
+    : 'Toque em 2 pontos no mapa para traçar a linha que separa os tratamentos (pode ser por fora do talhão, a linha se estende).');
 });
 document.getElementById('btnSplitClear').addEventListener('click', ()=>{ clearSplit(); setText('statusMap','Divisão retirada: o talhão volta a ser uma área só.'); });
-['trtNameA','trtNameB'].forEach(id=> document.getElementById(id).addEventListener('input', redrawSplit));
+document.getElementById('btnSplitUndo').addEventListener('click', ()=>{
+  if(!splitLines.length) return;
+  const oldRegs = trtRegions(polyPts, splitLines), oldNames = splitNames.slice();
+  splitLines.pop();
+  const regs = trtRegions(polyPts, splitLines);
+  splitNames = regs.map(r=>{ const oi = oldRegs.findIndex(o=> o.key.startsWith(r.key)); return oi>=0 ? (oldNames[oi]||'') : ''; });
+  setSplitMode(false);
+  setText('statusMap', splitLines.length ? 'Última linha retirada: '+splitSummary(regs)+'.' : 'Divisão retirada.');
+});
 function splitMapClick(lat, lon){
   if(!splitMode) return false;
-  splitPts.push([lat, lon]);
-  if(splitPts.length>=2){
-    splitPts = splitPts.slice(0,2); setSplitMode(false);
-    setText('statusMap','Talhão dividido em dois tratamentos. Ajuste os nomes e gere o NDVI: cada lado sai calculado à parte, e o laudo em PDF traz a comparação.');
-  } else redrawSplit();
+  splitPending.push([lat, lon]);
+  if(splitPending.length < 2){ drawSplitLayer(); return true; }
+  const oldRegs = trtRegions(polyPts, splitLines), oldNames = splitNames.slice();
+  splitLines.push(splitPending.slice(0,2));
+  const regs = trtRegions(polyPts, splitLines);
+  if(regs.length <= Math.max(1, oldRegs.length)){
+    splitLines.pop(); setSplitMode(false);
+    setText('statusMap','Essa linha não corta o talhão em uma faixa nova. Toque de novo em "'+(splitLines.length ? 'Mais uma linha de divisão' : 'Dividir em tratamentos')+'" e marque os 2 pontos atravessando o talhão.', true);
+    return true;
+  }
+  // os nomes já digitados seguem com a faixa de onde vieram
+  const used = new Set();
+  splitNames = regs.map(r=>{ const pi = oldRegs.findIndex(o=> r.key.startsWith(o.key)); if(pi<0 || used.has(pi)) return ''; used.add(pi); return oldNames[pi]||''; });
+  setSplitMode(false);
+  setText('statusMap','Talhão dividido: '+splitSummary(regs)+'. Dê o nome de cada faixa (faixas com o mesmo nome contam como um tratamento) e gere o NDVI: cada uma sai calculada à parte'+(splitLines.length < SPLIT_MAX_LINES ? '. Precisa de outra linha? Toque em "Mais uma linha de divisão".' : '.'));
   return true;
 }
-// lado de cada pixel do recorte (0 = fora do talhão, 1 = A, 2 = B)
-function computeTrtSides(geo, width, height, pts, line){
+// faixa de cada pixel do recorte (0 = fora do talhão, 1 = A, 2 = B, ...)
+function computeTrtSides(geo, width, height, pts, lines){
+  if(lines.length && typeof lines[0][0]==='number') lines = [lines];
+  const regs = trtRegions(pts, lines);
+  const keyIdx = {}; regs.forEach((r,i)=> keyIdx[r.key] = i+1);
   const xy = pts.map(p=>latLonToUTM(p[0],p[1],geo.zone,geo.south));
-  const lx = line.map(p=>latLonToUTM(p[0],p[1],geo.zone,geo.south));
+  const lx = lines.map(l=> l.map(p=>latLonToUTM(p[0],p[1],geo.zone,geo.south)));
   const side = new Uint8Array(width*height);
+  const nearest = (k)=>{ let bi = 1, bd = 99; regs.forEach((r,i)=>{ let d = 0; for(let c=0;c<k.length;c++) if(k[c]!==r.key[c]) d++; if(d<bd){ bd=d; bi=i+1; } }); return bi; };
   for(let j=0;j<height;j++){
     const N = geo.n0 + (j+0.5)*geo.ry;
     for(let i=0;i<width;i++){
       const E = geo.e0 + (i+0.5)*geo.rx;
       if(!pointInPoly(E, N, xy)) continue;
-      side[j*width+i] = splitSide(E, N, lx);
+      const k = splitKey(E, N, lx);
+      side[j*width+i] = keyIdx[k] || nearest(k);
     }
   }
-  return { names: trtNames(), side, lineUtm: lx };
+  return { names: trtNames(regs.length), letters: regs.map(r=>r.letter), side, linesUtm: lx, lineUtm: lx[0] };
 }
 
 /* ---------- Coordenadas: copiar e abrir por texto ---------- */
@@ -3340,7 +3522,7 @@ document.getElementById('btnSaveTalhao').addEventListener('click', ()=>{
   document.getElementById('talhaoNome').value = name;
   const i = list.findIndex(t=>t.name===name);
   const entry = {name, pts: polyPts.map(p=>[+p[0].toFixed(7), +p[1].toFixed(7)])};
-  if(splitPts.length===2) entry.split = {line: splitPts.map(p=>[+p[0].toFixed(7), +p[1].toFixed(7)]), names: trtNames()};
+  if(splitLines.length){ const nr = trtRegions(polyPts, splitLines).length; entry.split = {lines: splitLines.map(l=> l.map(p=>[+p[0].toFixed(7), +p[1].toFixed(7)])), names: trtNames(nr)}; }
   if(i>=0) list[i]=entry; else list.push(entry);
   if(storeTalhoes(list)){ refreshTalhaoSelect(name); setDrawing(false); setText('statusMap','Talhão "'+name+'" salvo neste aparelho.'); }
   else setText('statusMap','Não foi possível salvar aqui (armazenamento bloqueado).', true);
@@ -3606,7 +3788,7 @@ async function gerarNdviGrupo(gi, silent){
         lastErr = new Error(res.cloud > res.nodata ? 'talhão '+fmtNum(100-visPct,0)+'% coberto por nuvem' : 'sem imagem válida sobre o talhão');
         continue;
       }
-      const trt = (splitPts.length===2 && res.geo) ? computeTrtSides(res.geo, res.width, res.height, pts, splitPts) : null;
+      const trt = (splitLines.length && res.geo) ? computeTrtSides(res.geo, res.width, res.height, pts, splitLines) : null;
       addSceneToHistory({date:g.date, talhao, values:res.values, valid:res.valid, width:res.width, height:res.height,
         source:'sat', cloudPct: res.cloud/res.inside*100, areaHa: res.areaHa, bounds: res.bounds, rgb: res.rgb, geo: res.geo, trt});
       if(msg) msg.innerHTML = '<span style="color:var(--green-700);font-weight:600;">✅ No histórico · NDVI médio '+fmtNum(ndviScenes.find(p=>p.date===g.date && p.talhao===talhao).mean,2)+'</span>';
