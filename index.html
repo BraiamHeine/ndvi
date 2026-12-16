@@ -291,6 +291,10 @@ svg.leaflet-zoom-animated{will-change:transform;}
 .trt-lbl span{display:inline-block;white-space:nowrap;background:#ff4fa3;color:#fff;font:600 12px sans-serif;padding:2px 7px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.35);transform:translate(-50%,-50%);}
 .report-card{border:2px solid var(--green-700);}
 .trt-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle;}
+.cloud-det{display:block;font-size:.8rem;color:var(--muted);margin-top:3px;}
+.cloud-box{display:flex;gap:8px;align-items:center;margin:6px 0;}
+.cloud-thumb{width:96px;height:auto;max-height:120px;object-fit:contain;image-rendering:pixelated;border:1px solid #d7e3db;border-radius:6px;background:#eef3ef;flex:none;}
+.cloud-force{margin-top:6px;font-size:.85rem;}
 .trt-table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:8px;}
 .trt-table th,.trt-table td{padding:4px 6px;border-bottom:1px solid #e3ece6;text-align:right;}
 .trt-table th:first-child,.trt-table td:first-child{text-align:left;}
@@ -918,7 +922,8 @@ function addSceneToHistory(s){
     values: s.values, width: s.width, height: s.height, sorted,
     mean: sum/sorted.length, median: percentile(sorted,0.5), min: sorted[0], max: sorted[sorted.length-1],
     total: sorted.length, cloudPct: s.cloudPct, areaHa: s.areaHa, bounds: s.bounds || null, source: s.source,
-    rgb: s.rgb || null, showRgb: false, geo: s.geo || null, trt: s.trt || null
+    rgb: s.rgb || null, showRgb: false, geo: s.geo || null, trt: s.trt || null, trtAuto: !!s.trtAuto,
+    cloudSplit: s.cloudSplit || null, maskIgnored: !!s.maskIgnored
   };
   // mesma data + mesmo talhão: substitui
   const dup = ndviScenes.findIndex(p=> p.date && p.date===scene.date && p.talhao===scene.talhao);
@@ -1063,8 +1068,37 @@ function updateScaleNote(){
   document.getElementById('stretchRowNdvi').style.opacity = m==='fixed' ? .45 : 1;
 }
 
+function trtSourceFor(p){
+  const cur = (document.getElementById('talhaoNome').value||'').trim() || 'Talhão';
+  if(p.talhao===cur && polyPts.length>=3) return splitLines.length ? {pts: polyPts, lines: splitLines, names: trtNames(trtRegions(polyPts, splitLines).length)} : null;
+  const t = loadTalhoes().find(x=> x.name===p.talhao);
+  if(t && t.split){ const lines = t.split.lines || (t.split.line ? [t.split.line] : []); if(lines.length) return {pts: t.pts, lines, names: t.split.names||[]}; }
+  return null;
+}
+// aplica a divisão do talhão às datas dele que ainda não têm divisão (ou que foram divididas automaticamente)
+function ensureSceneTrt(p, force){
+  if(!p.geo || p.source!=='sat') return;
+  if(p.trt && !p.trtAuto && !force) return;
+  const src = trtSourceFor(p);
+  if(!src){ if(p.trtAuto){ p.trt = null; p.trtAuto = false; } return; }
+  p.trt = computeTrtSides(p.geo, p.width, p.height, src.pts, src.lines, src.names);
+  p.trtAuto = true;
+}
+let trtRefreshTimer = null;
+// a divisão mudou na aba do talhão: redesenha as datas desse talhão
+function refreshScenesTrt(){
+  clearTimeout(trtRefreshTimer);
+  trtRefreshTimer = setTimeout(()=>{
+    const cur = (document.getElementById('talhaoNome').value||'').trim() || 'Talhão';
+    const list = ndviScenes.filter(p=> p.talhao===cur && p.geo);
+    if(!list.length) return;
+    list.forEach(p=> ensureSceneTrt(p, true));
+    renderAllNdviCards(); renderNdviComparison();
+  }, 500);
+}
 function renderAllNdviCards(){
   commonRange = null;
+  ndviScenes.forEach(p=> ensureSceneTrt(p, false));
   const has = ndviScenes.length > 0;
   document.getElementById('results').style.display = has ? 'block' : 'none';
   document.getElementById('ndviEmpty').style.display = has ? 'none' : 'block';
@@ -1072,7 +1106,8 @@ function renderAllNdviCards(){
   container.innerHTML = ndviScenes.map((p,idx)=>{
     const extra = [];
     if(p.source==='sat') extra.push('Sentinel-2');
-    if(p.cloudPct!=null) extra.push('☁️ '+fmtNum(p.cloudPct,0)+'% do talhão coberto por nuvem');
+    if(p.maskIgnored) extra.push('⚠️ gerado ignorando a máscara de nuvem ('+fmtNum(p.cloudPct,0)+'% do talhão marcado como nuvem)');
+    else if(p.cloudPct!=null) extra.push('☁️ '+fmtNum(p.cloudPct,0)+'% do talhão coberto por nuvem');
     if(p.areaHa!=null) extra.push(fmtNum(p.areaHa,1)+' ha');
     return `
     <div class="card ndvi-scene-card">
@@ -1282,6 +1317,7 @@ function buildExportCanvas(item, opts){
   g.fillStyle = '#eef3ef'; g.fillRect(ix, iy, iw, ih);
   g.imageSmoothingEnabled = false;
   g.drawImage(src, ix, iy, iw, ih);
+  if(item.trt && item.geo) drawTrtOnCanvas(g, item, ix, iy, iw/w, ih/h);
   if(opts.flags && item.geo) drawFlagsOnCanvas(g, item, ix, iy, iw/w, ih/h);
   const mode = opts.mode || item.mode;
   const ly = iy + ih + 20, lw = Math.min(560, W-48), lx = 24;
@@ -1380,7 +1416,7 @@ function buildLaudoCanvas(p){
     g.fillStyle = '#eef3ef'; g.fillRect(ix, y+12, iw, ih);
     g.imageSmoothingEnabled = false; g.drawImage(b.src, ix, y+12, iw, ih);
     g.strokeStyle = '#cfd8d2'; g.lineWidth = 1; g.strokeRect(ix+.5, y+12.5, iw-1, ih-1);
-    if(p.geo) drawFlagsOnCanvas(g, p, ix, y+12, iw/p.width, ih/p.height);
+    if(p.geo){ drawTrtOnCanvas(g, p, ix, y+12, iw/p.width, ih/p.height); drawFlagsOnCanvas(g, p, ix, y+12, iw/p.width, ih/p.height); }
   });
   y += 12 + ih + 34;
   // legenda
@@ -1691,13 +1727,8 @@ function drawTrtOnCanvas(g, p, x, y, sx, sy){
   });
   g.setLineDash([]);
   // letra no meio de cada faixa (no pixel da faixa mais perto do centro dela)
-  const n = t.names.length, si = new Float64Array(n+1), sj = new Float64Array(n+1), cnt = new Float64Array(n+1);
-  for(let k=0;k<t.side.length;k++){ const s = t.side[k]; if(!s) continue; si[s] += k%p.width; sj[s] += Math.floor(k/p.width); cnt[s]++; }
-  for(let s=1;s<=n;s++){
-    if(!cnt[s]) continue;
-    let ci = si[s]/cnt[s], cj = sj[s]/cnt[s], bd = Infinity, bi = ci, bj = cj;
-    for(let k=0;k<t.side.length;k++){ if(t.side[k]!==s) continue; const ii = k%p.width, jj = Math.floor(k/p.width), d = (ii-ci)**2+(jj-cj)**2; if(d<bd){ bd=d; bi=ii; bj=jj; } }
-    const cx = x + (bi+0.5)*sx, cy = y + (bj+0.5)*sy;
+  for(const o of trtLabelPixels(p)){
+    const s = o.s, cx = x + o.i*sx, cy = y + o.j*sy;
     g.fillStyle = '#ff4fa3'; g.beginPath(); g.arc(cx, cy, 18, 0, Math.PI*2); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
     g.fillStyle = '#fff'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -3096,7 +3127,7 @@ function renderTrtInputs(n){
   if(box.childElementCount !== n){
     box.innerHTML = Array.from({length:n}, (_,i)=>
       `<div><label>Nome da faixa ${TRT_LETTERS[i]}</label><input type="text" data-trt="${i}" placeholder="Tratamento ${TRT_LETTERS[i]}"></div>`).join('');
-    box.querySelectorAll('input').forEach(inp=> inp.addEventListener('input', ()=>{ splitNames[+inp.dataset.trt] = inp.value; drawSplitLayer(); }));
+    box.querySelectorAll('input').forEach(inp=> inp.addEventListener('input', ()=>{ splitNames[+inp.dataset.trt] = inp.value; drawSplitLayer(); refreshScenesTrt(); }));
   }
   box.querySelectorAll('input').forEach(inp=>{ if(document.activeElement!==inp) inp.value = splitNames[+inp.dataset.trt]||''; });
 }
@@ -3137,7 +3168,12 @@ function redrawSplit(){
   updateSplitBtn();
   drawSplitLayer(regs);
 }
-function setSplitMode(on){ splitMode = on; if(!on) splitPending = []; redrawSplit(); }
+let lastSplitSig = '';
+function setSplitMode(on){
+  splitMode = on; if(!on) splitPending = []; redrawSplit();
+  const sig = JSON.stringify(splitLines);
+  if(!on && sig!==lastSplitSig){ lastSplitSig = sig; if(typeof refreshScenesTrt==='function') refreshScenesTrt(); }
+}
 function clearSplit(){ splitLines = []; splitPending = []; splitNames = []; setSplitMode(false); }
 function splitSummary(regs){
   const names = trtNames(regs.length), groups = [];
@@ -3185,7 +3221,7 @@ function splitMapClick(lat, lon){
   return true;
 }
 // faixa de cada pixel do recorte (0 = fora do talhão, 1 = A, 2 = B, ...)
-function computeTrtSides(geo, width, height, pts, lines){
+function computeTrtSides(geo, width, height, pts, lines, names){
   if(lines.length && typeof lines[0][0]==='number') lines = [lines];
   const regs = trtRegions(pts, lines);
   const keyIdx = {}; regs.forEach((r,i)=> keyIdx[r.key] = i+1);
@@ -3202,7 +3238,8 @@ function computeTrtSides(geo, width, height, pts, lines){
       side[j*width+i] = keyIdx[k] || nearest(k);
     }
   }
-  return { names: trtNames(regs.length), letters: regs.map(r=>r.letter), side, linesUtm: lx, lineUtm: lx[0] };
+  const nm = trtNames(regs.length).map((d,i)=> (names && String(names[i]||'').trim()) || (names ? 'Tratamento '+TRT_LETTERS[i] : d));
+  return { names: nm, letters: regs.map(r=>r.letter), side, linesUtm: lx, lineUtm: lx[0] };
 }
 
 /* ---------- Coordenadas: copiar e abrir por texto ---------- */
@@ -3311,6 +3348,7 @@ function placeFlagsOver(canvas, layer, item){
   const sc = Math.min(cw/item.width, ch/item.height);
   const ox = canvas.offsetLeft + canvas.clientLeft + (cw - item.width*sc)/2;
   const oy = canvas.offsetTop + canvas.clientTop + (ch - item.height*sc)/2;
+  if(item.trt) placeTrtOver(layer, item, ox, oy, sc);
   const pts = flags.map((f,i)=>({lat:f.lat, lon:f.lon, n:i+1, name:f.name}));
   if(lastGpsFix) pts.push({lat:lastGpsFix.lat, lon:lastGpsFix.lon, me:true});
   pts.forEach(f=>{
@@ -3321,6 +3359,51 @@ function placeFlagsOver(canvas, layer, item){
     d.style.left = (ox + px*sc) + 'px'; d.style.top = (oy + py*sc) + 'px';
     if(!f.me){ d.textContent = f.n; if(f.name){ const t=document.createElement('span'); t.className='flag-tag'; t.textContent=f.name; d.appendChild(t); } }
     else d.title = 'Você está aqui';
+    layer.appendChild(d);
+  });
+}
+// ponto do rótulo de cada faixa (pixel da faixa mais perto do centro dela), guardado na cena
+function trtLabelPixels(p){
+  const t = trtNorm(p.trt);
+  if(t._lbl) return t._lbl;
+  const n = t.names.length, si = new Float64Array(n+1), sj = new Float64Array(n+1), cnt = new Float64Array(n+1);
+  for(let k=0;k<t.side.length;k++){ const s = t.side[k]; if(!s) continue; si[s] += k%p.width; sj[s] += Math.floor(k/p.width); cnt[s]++; }
+  const out = [];
+  for(let s=1;s<=n;s++){
+    if(!cnt[s]) continue;
+    const ci = si[s]/cnt[s], cj = sj[s]/cnt[s]; let bd = Infinity, bi = ci, bj = cj;
+    for(let k=0;k<t.side.length;k++){ if(t.side[k]!==s) continue; const ii = k%p.width, jj = Math.floor(k/p.width), d = (ii-ci)**2+(jj-cj)**2; if(d<bd){ bd=d; bi=ii; bj=jj; } }
+    out.push({s, i:bi+0.5, j:bj+0.5});
+  }
+  Object.defineProperty(t, '_lbl', {value: out, enumerable:false, configurable:true, writable:true});
+  return out;
+}
+function placeTrtOver(layer, p, ox, oy, sc){
+  if(!p.geo) return;
+  const t = trtNorm(p.trt), geo = p.geo, W = p.width*sc, H = p.height*sc;
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', W); svg.setAttribute('height', H);
+  svg.style.cssText = 'position:absolute;left:'+ox+'px;top:'+oy+'px;overflow:hidden;pointer-events:none;';
+  t.linesUtm.forEach(l=>{
+    const a = [(l[0][0]-geo.e0)/geo.rx*sc, (l[0][1]-geo.n0)/geo.ry*sc], b = [(l[1][0]-geo.e0)/geo.rx*sc, (l[1][1]-geo.n0)/geo.ry*sc];
+    const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy)||1, big = (W+H)*2/len;
+    [['#ffffff',5,''],['#ff4fa3',3,'7 5']].forEach(([col,wd,dash])=>{
+      const ln = document.createElementNS(NS, 'line');
+      ln.setAttribute('x1', a[0]-dx*big); ln.setAttribute('y1', a[1]-dy*big); ln.setAttribute('x2', b[0]+dx*big); ln.setAttribute('y2', b[1]+dy*big);
+      ln.setAttribute('stroke', col); ln.setAttribute('stroke-width', wd); if(dash) ln.setAttribute('stroke-dasharray', dash);
+      if(col==='#ffffff') ln.setAttribute('stroke-opacity', '0.7');
+      svg.appendChild(ln);
+    });
+  });
+  layer.appendChild(svg);
+  const full = W >= 340;
+  trtLabelPixels(p).forEach(o=>{
+    const d = document.createElement('div');
+    d.className = 'trt-lbl';
+    d.style.cssText = 'position:absolute;left:'+(ox+o.i*sc)+'px;top:'+(oy+o.j*sc)+'px;';
+    const nm = t.names[o.s-1];
+    d.innerHTML = '<span>'+t.letters[o.s-1]+(full && nm ? ' · '+escapeHtml(nm) : '')+'</span>';
     layer.appendChild(d);
   });
 }
@@ -3670,7 +3753,8 @@ async function openCog(href){
   return GeoTIFF.fromCustomClient(new RangeClient(href + (href.includes('?')?'&':'?') + tok));
 }
 
-async function ndviDoTalhao(item, pts, onStep){
+async function ndviDoTalhao(item, pts, onStep, opts){
+  opts = opts || {};
   onStep('abrindo a cena…');
   const tiffR = await openCog(item.assets.B04.href);
   const imgR = await tiffR.getImage();
@@ -3734,6 +3818,7 @@ async function ndviDoTalhao(item, pts, onStep){
   const values = new Float32Array(w*h), valid = [];
   const rgbData = vis ? new Uint8ClampedArray(w*h*4) : null;
   let inside=0, cloud=0, nodata=0;
+  const cls = {nuvem:0, sombra:0, cirro:0, neve:0};
   for(let j=0;j<h;j++){
     const N = oy + (y0+j+0.5)*ry;
     for(let i=0;i<w;i++){
@@ -3754,7 +3839,10 @@ async function ndviDoTalhao(item, pts, onStep){
         if(ci>=0 && cj>=0 && ci<si.sw && cj<si.sh){
           const c = scl[cj*si.sw+ci];
           if(c===0 || c===1){ values[k]=NaN; nodata++; continue; }
-          if(c===3 || c===8 || c===9 || c===10 || c===11){ values[k]=NaN; cloud++; continue; }
+          if(c===3 || c===8 || c===9 || c===10 || c===11){
+            if(c===3) cls.sombra++; else if(c===10) cls.cirro++; else if(c===11) cls.neve++; else cls.nuvem++;
+            if(!opts.ignoreMask){ values[k]=NaN; cloud++; continue; }
+          }
         }
       }
       const r = Math.max(0, r0-off), n = Math.max(0, n0-off), s = n+r;
@@ -3765,13 +3853,30 @@ async function ndviDoTalhao(item, pts, onStep){
   if(inside===0) throw new Error('nenhum pixel de 10 m dentro do talhão — ele é muito pequeno?');
   const sw = utmToLatLon(ox + x0*rx, oy + y1*ry, zone, south);
   const ne = utmToLatLon(ox + x1*rx, oy + y0*ry, zone, south);
-  return { values, valid, width:w, height:h, inside, cloud, nodata, bounds:[sw,ne], areaHa: inside*Math.abs(rx*ry)/10000,
+  Object.keys(cls).forEach(k=> cls[k] = cls[k]/inside*100);
+  return { values, valid, width:w, height:h, inside, cloud, nodata, cls, bounds:[sw,ne], areaHa: inside*Math.abs(rx*ry)/10000,
     rgb: rgbData ? {data: rgbData, width:w, height:h} : null,
     geo: {zone, south, e0: ox + x0*rx, n0: oy + y0*ry, rx, ry} };
 }
 
 let generating = false;
-async function gerarNdviGrupo(gi, silent){
+function cloudBreakdownTxt(cls){
+  if(!cls) return '';
+  const parts = [['nuvem', cls.nuvem], ['sombra de nuvem', cls.sombra], ['nuvem fina (cirro)', cls.cirro], ['neve/brilho', cls.neve]]
+    .filter(([,v])=> v>=0.5).map(([k,v])=> k+' '+fmtNum(v,0)+'%');
+  return parts.join(' · ');
+}
+// mostra o recorte em cor real do talhão nesta data, para a pessoa conferir a nuvem com os próprios olhos
+function rgbThumbHtml(rgb, id){
+  if(!rgb) return '';
+  return '<canvas id="'+id+'" class="cloud-thumb" width="'+rgb.width+'" height="'+rgb.height+'"></canvas>';
+}
+function paintRgbThumb(rgb, id){
+  const c = document.getElementById(id); if(!c || !rgb) return;
+  const g = c.getContext('2d'), im = g.createImageData(rgb.width, rgb.height); im.data.set(rgb.data); g.putImageData(im, 0, 0);
+}
+async function gerarNdviGrupo(gi, silent, opts){
+  opts = opts || {};
   const g = sceneGroups[gi];
   const btn = document.querySelector('#sceneRow_'+gi+' button');
   const msg = document.getElementById('sceneMsg_'+gi);
@@ -3779,25 +3884,39 @@ async function gerarNdviGrupo(gi, silent){
   const pts = polyPts.slice();
   if(pts.length<3){ setText('statusSat','Marque o talhão primeiro.', true); return false; }
   if(btn) btn.disabled = true;
-  let lastErr = null;
+  let lastErr = null, cloudRes = null;
   for(const item of g.items){
     try{
-      const res = await ndviDoTalhao(item, pts, (s)=>{ if(msg) msg.textContent = s; });
+      const res = await ndviDoTalhao(item, pts, (s)=>{ if(msg) msg.textContent = s; }, opts);
       const visPct = res.valid.length / res.inside * 100;
       if(res.valid.length < Math.max(4, res.inside*0.15)){
-        lastErr = new Error(res.cloud > res.nodata ? 'talhão '+fmtNum(100-visPct,0)+'% coberto por nuvem' : 'sem imagem válida sobre o talhão');
+        if(res.cloud > res.nodata){ lastErr = new Error('talhão '+fmtNum(100-visPct,0)+'% coberto por nuvem'); cloudRes = res; }
+        else lastErr = new Error('sem imagem válida sobre o talhão');
         continue;
       }
       const trt = (splitLines.length && res.geo) ? computeTrtSides(res.geo, res.width, res.height, pts, splitLines) : null;
       addSceneToHistory({date:g.date, talhao, values:res.values, valid:res.valid, width:res.width, height:res.height,
-        source:'sat', cloudPct: res.cloud/res.inside*100, areaHa: res.areaHa, bounds: res.bounds, rgb: res.rgb, geo: res.geo, trt});
+        source:'sat', cloudPct: opts.ignoreMask ? (res.cls.nuvem+res.cls.sombra+res.cls.cirro+res.cls.neve) : res.cloud/res.inside*100, areaHa: res.areaHa, bounds: res.bounds, rgb: res.rgb, geo: res.geo, trt, trtAuto: !!trt,
+        cloudSplit: res.cls, maskIgnored: !!opts.ignoreMask});
       if(msg) msg.innerHTML = '<span style="color:var(--green-700);font-weight:600;">✅ No histórico · NDVI médio '+fmtNum(ndviScenes.find(p=>p.date===g.date && p.talhao===talhao).mean,2)+'</span>';
       if(btn){ btn.textContent = '↻ Gerar de novo'; btn.disabled = false; }
       if(!silent) setText('statusSat', fmtDateBR(g.date)+' adicionada ao histórico. Gere outras datas ou abra o histórico.');
       return true;
     }catch(err){ lastErr = err; }
   }
-  if(msg) msg.innerHTML = '<span style="color:#c0392b;">⚠️ '+escapeHtml(lastErr ? lastErr.message : 'falhou')+'</span>';
+  if(msg){
+    if(cloudRes){
+      const det = cloudBreakdownTxt(cloudRes.cls);
+      msg.innerHTML = '<span style="color:#c0392b;">⚠️ '+escapeHtml(lastErr.message)+'</span>'
+        + (det ? '<br><span class="cloud-det">Máscara do satélite sobre o talhão: '+escapeHtml(det)+'</span>' : '')
+        + (cloudRes.rgb ? '<div class="cloud-box">'+rgbThumbHtml(cloudRes.rgb, 'cloudThumb_'+gi)
+          + '<span class="cloud-det">Foto real do talhão nesta data. Se você não vê nuvem nem sombra aqui, pode gerar mesmo assim.</span></div>' : '')
+        + '<button type="button" class="sec cloud-force" data-force="'+gi+'">Gerar mesmo assim (ignorar a máscara de nuvem)</button>';
+      paintRgbThumb(cloudRes.rgb, 'cloudThumb_'+gi);
+      const fb = msg.querySelector('button[data-force]');
+      if(fb) fb.addEventListener('click', ()=> gerarNdviGrupo(gi, false, {ignoreMask:true}));
+    } else msg.innerHTML = '<span style="color:#c0392b;">⚠️ '+escapeHtml(lastErr ? lastErr.message : 'falhou')+'</span>';
+  }
   if(btn) btn.disabled = false;
   if(!silent) setText('statusSat','Não deu para gerar '+fmtDateBR(g.date)+': '+(lastErr?lastErr.message:'erro'), true);
   return false;
