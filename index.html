@@ -232,6 +232,7 @@ svg.leaflet-zoom-animated{will-change:transform;}
   .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px;}
   .pair-label{font-size:.75rem;font-weight:700;color:var(--green-700);margin:0 0 3px;}
   .pair .ndvi-px{max-height:48vh;}
+  .scene-warn{color:#a15c00;}
   .flag-pin{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;background:#d62828;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);color:#fff;font:700 11px/16px sans-serif;text-align:center;}
   .flag-pin.me{background:#1f6fb2;width:14px;height:14px;margin:-7px 0 0 -7px;}
   .flag-tag{position:absolute;left:22px;top:0;white-space:nowrap;background:rgba(255,255,255,.92);color:#7a1414;font:600 10px/16px sans-serif;padding:0 5px;border-radius:5px;}
@@ -248,9 +249,16 @@ svg.leaflet-zoom-animated{will-change:transform;}
   .lightbox-top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:#fff;gap:10px;}
   .lightbox-top .lb-title{font-size:.9rem;font-weight:600;}
   .lightbox-top button{background:rgba(255,255,255,.15);border:none;color:#fff;border-radius:8px;padding:8px 12px;font-size:.9rem;cursor:pointer;flex-shrink:0;}
-  .lightbox-body{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;position:relative;padding:0 8px;min-height:0;}
-  .lightbox-body canvas{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:8px;background:#000;}
-  .lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.2);border:none;color:#fff;font-size:1.4rem;padding:10px 14px;border-radius:999px;cursor:pointer;}
+  .lightbox-body{flex:1;position:relative;min-height:0;}
+  .lb-scroll{position:absolute;inset:0;overflow:auto;display:flex;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch;}
+  .lb-stage{position:relative;margin:auto;flex-shrink:0;}
+  .lb-stage canvas{display:block;border-radius:6px;background:#000;}
+  .lb-nav{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.2);border:none;color:#fff;font-size:1.4rem;padding:10px 14px;border-radius:999px;cursor:pointer;z-index:3;}
+  .lb-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;z-index:3;}
+  .lb-zoom button{background:rgba(255,255,255,.22);border:none;color:#fff;border-radius:10px;min-width:44px;height:44px;font-size:1.25rem;font-weight:700;cursor:pointer;padding:0 10px;}
+  .lb-zoom button.txt{font-size:.85rem;}
+  .lb-views{display:flex;gap:6px;flex-wrap:wrap;}
+  .lb-views button.on{background:#fff;color:#1b4332;}
   .lb-prev{left:4px;}
   .lb-next{right:4px;}
   .lightbox-bottom{color:#dfe9e2;font-size:.82rem;text-align:center;padding:10px 16px 18px;flex-shrink:0;}
@@ -592,13 +600,26 @@ svg.leaflet-zoom-animated{will-change:transform;}
 <div class="lightbox" id="lightbox">
   <div class="lightbox-top">
     <div class="lb-title" id="lbTitle">—</div>
+    <div class="lb-views" id="lbViews" style="display:none;">
+      <button type="button" data-lbview="ndvi">NDVI</button>
+      <button type="button" data-lbview="rgb">Imagem real</button>
+    </div>
     <button type="button" id="lbClose">✕ Fechar</button>
   </div>
   <div class="lightbox-body">
     <button type="button" class="lb-nav lb-prev" id="lbPrev">◀</button>
-    <canvas id="lightboxCanvas"></canvas>
-    <div class="flag-layer" id="lbFlagLayer"></div>
+    <div class="lb-scroll" id="lbScroll">
+      <div class="lb-stage" id="lbStage">
+        <canvas id="lightboxCanvas"></canvas>
+        <div class="flag-layer" id="lbFlagLayer"></div>
+      </div>
+    </div>
     <button type="button" class="lb-nav lb-next" id="lbNext">▶</button>
+    <div class="lb-zoom">
+      <button type="button" id="lbZoomOut" title="Diminuir">−</button>
+      <button type="button" id="lbZoomFit" class="txt" title="Caber na tela">Ajustar</button>
+      <button type="button" id="lbZoomIn" title="Aumentar">+</button>
+    </div>
   </div>
   <div class="lightbox-bottom">
     <div id="lbStats"></div>
@@ -758,12 +779,44 @@ function setText(id, msg, isErr){
 }
 
 /* ---------- lightbox (ampliar / comparar foto a foto, data a data) ---------- */
-let lbKind = null, lbIdx = 0;
+let lbKind = null, lbIdx = 0, lbView = 'ndvi', lbZoom = 1;
 function lbList(){ return lbKind === 'ndvi' ? ndviScenes : (lbKind === 'vari' ? variPhotos : []); }
-function openLightbox(kind, idx){
-  lbKind = kind; lbIdx = idx;
+function openLightbox(kind, idx, view){
+  lbKind = kind; lbIdx = idx; lbView = view || 'ndvi'; lbZoom = 1;
   document.getElementById('lightbox').classList.add('open');
   renderLightbox();
+  const sc = document.getElementById('lbScroll'); sc.scrollLeft = 0; sc.scrollTop = 0;
+}
+// tamanho da imagem no Ampliar: ocupa a tela (sem distorcer) e multiplica pelo zoom
+function lbLayout(anchor){
+  const sc = document.getElementById('lbScroll'), canvas = document.getElementById('lightboxCanvas');
+  const stage = document.getElementById('lbStage');
+  if(!sc || !canvas.width || !canvas.height) return;
+  const bw = Math.max(80, sc.clientWidth - 24), bh = Math.max(80, sc.clientHeight - 24);
+  const fit = Math.min(bw/canvas.width, bh/canvas.height);
+  // ponto da imagem que deve ficar parado (centro da tela ou dedo/mouse)
+  let fx = 0.5, fy = 0.5, ax = sc.clientWidth/2, ay = sc.clientHeight/2;
+  if(anchor && canvas.clientWidth){
+    ax = anchor.x; ay = anchor.y;
+    const r = canvas.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    fx = (sr.left + ax - r.left)/r.width; fy = (sr.top + ay - r.top)/r.height;
+  } else if(canvas.clientWidth && sc.scrollWidth > sc.clientWidth + 1){
+    const r = canvas.getBoundingClientRect(), sr = sc.getBoundingClientRect();
+    fx = (sr.left + ax - r.left)/r.width; fy = (sr.top + ay - r.top)/r.height;
+  }
+  const w = Math.max(1, Math.round(canvas.width*fit*lbZoom)), h = Math.max(1, Math.round(canvas.height*fit*lbZoom));
+  canvas.style.width = w+'px'; canvas.style.height = h+'px';
+  stage.style.width = w+'px'; stage.style.height = h+'px';
+  if(lbZoom > 1){
+    sc.scrollLeft = Math.max(0, fx*w - ax);
+    sc.scrollTop = Math.max(0, fy*h - ay);
+  }
+  if(lbKind === 'ndvi') placeFlagsOver(canvas, document.getElementById('lbFlagLayer'), lbList()[lbIdx]);
+  else document.getElementById('lbFlagLayer').innerHTML = '';
+}
+function lbSetZoom(z, anchor){
+  lbZoom = Math.max(1, Math.min(12, z));
+  lbLayout(anchor);
 }
 function closeLightbox(){
   document.getElementById('lightbox').classList.remove('open');
@@ -781,14 +834,22 @@ function renderLightbox(){
   if(lbIdx >= list.length) lbIdx = list.length - 1;
   const item = list[lbIdx];
   const canvas = document.getElementById('lightboxCanvas');
+  const showRgb = lbKind === 'ndvi' && lbView === 'rgb' && item.rgb;
   canvas.width = item.width; canvas.height = item.height;
   const ctx = canvas.getContext('2d');
-  if(item.canvas) ctx.drawImage(item.canvas, 0, 0);
+  if(showRgb){
+    const id2 = ctx.createImageData(item.rgb.width, item.rgb.height); id2.data.set(item.rgb.data); ctx.putImageData(id2, 0, 0);
+  }
+  else if(item.canvas) ctx.drawImage(item.canvas, 0, 0);
   else if(item.baseImageData) ctx.putImageData(item.baseImageData, 0, 0);
+  const views = document.getElementById('lbViews');
+  views.style.display = (lbKind === 'ndvi' && item.rgb) ? 'flex' : 'none';
+  views.querySelectorAll('button').forEach(b=> b.classList.toggle('on', b.dataset.lbview === (showRgb ? 'rgb' : 'ndvi')));
   const label = lbKind === 'ndvi' ? ('📅 '+item.dateLabel) : item.name;
   document.getElementById('lbTitle').textContent = label+' — '+(lbIdx+1)+'/'+list.length;
   document.getElementById('lbStats').textContent =
-    'Médio: '+item.mean.toFixed(3)+'  ·  Mediana: '+item.median.toFixed(3)+'  ·  Mín: '+item.min.toFixed(3)+'  ·  Máx: '+item.max.toFixed(3);
+    'Médio: '+item.mean.toFixed(3)+'  ·  Mediana: '+item.median.toFixed(3)+'  ·  Mín: '+item.min.toFixed(3)+'  ·  Máx: '+item.max.toFixed(3)
+    + (lbKind === 'ndvi' && cloudNoteTxt(item) ? '  ·  ☁ '+cloudNoteTxt(item) : '');
   const legend = document.getElementById('lbLegend');
   legend.innerHTML = '';
   const mode = lbKind === 'ndvi' ? modeNdvi : modeVari;
@@ -800,9 +861,39 @@ function renderLightbox(){
     span.innerHTML = `<span class="sw" style="background:rgb(${r},${g},${b})"></span>${s.label}`;
     legend.appendChild(span);
   });
-  if(lbKind === 'ndvi') placeFlagsOver(canvas, document.getElementById('lbFlagLayer'), item);
+  legend.style.display = showRgb ? 'none' : '';
+  requestAnimationFrame(()=> lbLayout());
 }
 document.getElementById('lbClose').addEventListener('click', closeLightbox);
+document.querySelectorAll('#lbViews button').forEach(b=> b.addEventListener('click', ()=>{ lbView = b.dataset.lbview; renderLightbox(); }));
+document.getElementById('lbZoomIn').addEventListener('click', ()=> lbSetZoom(lbZoom*1.6));
+document.getElementById('lbZoomOut').addEventListener('click', ()=> lbSetZoom(lbZoom/1.6));
+document.getElementById('lbZoomFit').addEventListener('click', ()=> lbSetZoom(1));
+(function(){
+  const sc = document.getElementById('lbScroll');
+  const rel = (cx, cy)=>{ const r = sc.getBoundingClientRect(); return {x: cx - r.left, y: cy - r.top}; };
+  sc.addEventListener('wheel', (e)=>{
+    if(!document.getElementById('lightbox').classList.contains('open')) return;
+    e.preventDefault();
+    lbSetZoom(lbZoom * (e.deltaY < 0 ? 1.25 : 0.8), rel(e.clientX, e.clientY));
+  }, {passive:false});
+  sc.addEventListener('dblclick', (e)=>{ lbSetZoom(lbZoom > 1.5 ? 1 : 3, rel(e.clientX, e.clientY)); });
+  // pinça com dois dedos
+  let pinch = null;
+  const dist = (t)=> Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  sc.addEventListener('touchstart', (e)=>{
+    if(e.touches.length === 2){ pinch = {d: dist(e.touches), z: lbZoom}; e.preventDefault(); }
+  }, {passive:false});
+  sc.addEventListener('touchmove', (e)=>{
+    if(pinch && e.touches.length === 2){
+      e.preventDefault();
+      const m = rel((e.touches[0].clientX + e.touches[1].clientX)/2, (e.touches[0].clientY + e.touches[1].clientY)/2);
+      lbSetZoom(pinch.z * dist(e.touches)/pinch.d, m);
+    }
+  }, {passive:false});
+  sc.addEventListener('touchend', (e)=>{ if(e.touches.length < 2) pinch = null; });
+  window.addEventListener('resize', ()=>{ if(document.getElementById('lightbox').classList.contains('open')) lbLayout(); });
+})();
 document.getElementById('lbPrev').addEventListener('click', ()=>lbStep(-1));
 document.getElementById('lbNext').addEventListener('click', ()=>lbStep(1));
 document.getElementById('lightbox').addEventListener('click', (e)=>{ if(e.target.id==='lightbox') closeLightbox(); });
@@ -923,7 +1014,9 @@ function addSceneToHistory(s){
     mean: sum/sorted.length, median: percentile(sorted,0.5), min: sorted[0], max: sorted[sorted.length-1],
     total: sorted.length, cloudPct: s.cloudPct, areaHa: s.areaHa, bounds: s.bounds || null, source: s.source,
     rgb: s.rgb || null, showRgb: false, geo: s.geo || null, trt: s.trt || null, trtAuto: !!s.trtAuto,
-    cloudSplit: s.cloudSplit || null, maskIgnored: !!s.maskIgnored
+    cloudSplit: s.cloudSplit || null, maskIgnored: !!s.maskIgnored,
+    poly: s.poly || null, missingPct: s.missingPct!=null ? s.missingPct : null,
+    sceneCloudPct: s.sceneCloudPct!=null ? s.sceneCloudPct : null
   };
   // mesma data + mesmo talhão: substitui
   const dup = ndviScenes.findIndex(p=> p.date && p.date===scene.date && p.talhao===scene.talhao);
@@ -1068,6 +1161,32 @@ function updateScaleNote(){
   document.getElementById('stretchRowNdvi').style.opacity = m==='fixed' ? .45 : 1;
 }
 
+function scenePoly(p){
+  if(!p || !p.geo) return null;
+  if(p.poly && p.poly.length >= 3) return p.poly;
+  if(p.source !== 'sat') return null;
+  const cur = (document.getElementById('talhaoNome').value||'').trim() || 'Talhão';
+  if(p.talhao===cur && polyPts.length>=3) return polyPts;
+  const t = loadTalhoes().find(x=> x.name===p.talhao);
+  return (t && t.pts && t.pts.length>=3) ? t.pts : null;
+}
+function drawPolyOnCanvas(g, p, x, y, sx, sy){
+  const poly = scenePoly(p); if(!poly) return;
+  g.save();
+  g.beginPath();
+  poly.forEach((q,i)=>{ const [px,py] = flagPixel(p.geo, q[0], q[1]); const X = x+px*sx, Y = y+py*sy; if(i) g.lineTo(X,Y); else g.moveTo(X,Y); });
+  g.closePath();
+  g.lineJoin = 'round'; g.setLineDash([]);
+  g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 5; g.stroke();
+  g.strokeStyle = '#ffd60a'; g.lineWidth = 2.5; g.stroke();
+  g.restore();
+}
+// contorno + divisão + bandeiras numa imagem desenhada no retângulo r
+function drawSceneOverlays(g, p, r){
+  if(!p || !p.geo || !r) return;
+  drawTrtOnCanvas(g, p, r.x, r.y, r.w/p.width, r.h/p.height);
+  drawFlagsOnCanvas(g, p, r.x, r.y, r.w/p.width, r.h/p.height);
+}
 function trtSourceFor(p){
   const cur = (document.getElementById('talhaoNome').value||'').trim() || 'Talhão';
   if(p.talhao===cur && polyPts.length>=3) return splitLines.length ? {pts: polyPts, lines: splitLines, names: trtNames(trtRegions(polyPts, splitLines).length)} : null;
@@ -1106,9 +1225,12 @@ function renderAllNdviCards(){
   container.innerHTML = ndviScenes.map((p,idx)=>{
     const extra = [];
     if(p.source==='sat') extra.push('Sentinel-2');
-    if(p.maskIgnored) extra.push('⚠️ gerado ignorando a máscara de nuvem ('+fmtNum(p.cloudPct,0)+'% do talhão marcado como nuvem)');
-    else if(p.cloudPct!=null) extra.push('☁️ '+fmtNum(p.cloudPct,0)+'% do talhão coberto por nuvem');
+    const cn = cloudNoteTxt(p);
+    if(cn) extra.push('☁️ '+cn);
     if(p.areaHa!=null) extra.push(fmtNum(p.areaHa,1)+' ha');
+    const warn = [ (p.missingPct!=null && p.missingPct >= 2)
+      ? '⚠️ '+fmtNum(p.missingPct,0)+'% do talhão ficou sem imagem nesta data (borda da passagem do satélite).' : '',
+      cloudGapTxt(p) ].filter(Boolean).join(' ');
     return `
     <div class="card ndvi-scene-card">
       <div class="scene-head">
@@ -1121,6 +1243,7 @@ function renderAllNdviCards(){
         </div>
       </div>
       ${extra.length ? `<p class="note" style="margin:-4px 0 10px;">${escapeHtml(extra.join(' · '))}</p>` : ''}
+      ${warn ? `<p class="note scene-warn" style="margin:-6px 0 10px;">${escapeHtml(warn)}</p>` : ''}
       <div class="stat-row">
         <div class="stat"><div class="v">${p.mean.toFixed(3)}</div><div class="k">NDVI médio</div></div>
         <div class="stat"><div class="v">${p.median.toFixed(3)}</div><div class="k">Mediana</div></div>
@@ -1139,12 +1262,13 @@ function renderAllNdviCards(){
         ${p.rgb ? `<div>
           <div class="pair-label">Imagem real (Sentinel-2)</div>
           <div class="canvas-wrap">
+            <button type="button" class="btn-ampliar" data-amp="${idx}" data-ampview="rgb">🔍</button>
             <canvas class="ndvi-px" id="ndviRgb_${idx}"></canvas>
             <div class="flag-layer" id="ndviRgbFlags_${idx}"></div>
           </div>
         </div>` : ''}
       </div>
-      ${p.rgb ? '<p class="note" style="margin:4px 0 0;">À direita, a imagem real do mesmo satélite e da mesma data, recortada no talhão (10 m por pixel): solo entre as linhas aparece em tom de terra.</p>' : ''}
+      ${p.rgb ? '<p class="note" style="margin:4px 0 0;">À direita, a imagem real do mesmo satélite e da mesma data, recortada no talhão (10 m por pixel): solo entre as linhas aparece em tom de terra. Contorno amarelo = talhão marcado; linha rosa = divisão dos tratamentos.</p>' : ''}
       <div class="legend" id="ndviLegend_${idx}"></div>
       <h2 style="margin-top:10px;">Zonas de vegetação (NDVI)</h2>
       <div class="zones" id="ndviZones_${idx}"></div>
@@ -1184,7 +1308,7 @@ function renderAllNdviCards(){
     });
   });
   container.querySelectorAll('button[data-amp]').forEach(btn=>{
-    btn.addEventListener('click', ()=> openLightbox('ndvi', parseInt(btn.dataset.amp,10)));
+    btn.addEventListener('click', ()=> openLightbox('ndvi', parseInt(btn.dataset.amp,10), btn.dataset.ampview || 'ndvi'));
   });
   updateScaleNote();
 }
@@ -1261,12 +1385,11 @@ function drawEvoChart(){
   const dated = ndviScenes.filter(p=>p.date);
   if(!dated.length) return;
   const padL = 38, padB = 26, padT = 10, padR = 14;
-  const t0 = Date.parse(dated[0].date), t1 = Date.parse(dated[dated.length-1].date);
-  const tr = (t1-t0) || 1;
+  const udates = [...new Set(dated.map(p=>p.date))].sort();
   const vals = dated.map(p=>p.mean);
   const minV = Math.max(-1, Math.floor((Math.min(...vals)-0.05)*10)/10), maxV = Math.min(1, Math.ceil((Math.max(...vals)+0.05)*10)/10);
   const vr = (maxV-minV) || 0.1;
-  const xAt = (d)=> dated.length>1 ? padL + ((Date.parse(d)-t0)/tr)*(w-padL-padR) : (w+padL)/2;
+  const xAt = (d)=> udates.length>1 ? padL + 8 + udates.indexOf(d)/(udates.length-1)*(w-padL-padR-16) : (w+padL)/2;
   const yAt = (v)=> padT + (1-(v-minV)/vr)*(h-padT-padB);
   ctx.font = '11px sans-serif'; ctx.fillStyle = '#6b7d72'; ctx.strokeStyle = '#e3ece6'; ctx.lineWidth = 1;
   for(let k=0;k<=4;k++){
@@ -1274,17 +1397,23 @@ function drawEvoChart(){
     ctx.beginPath(); ctx.moveTo(padL,y); ctx.lineTo(w-padR,y); ctx.stroke();
     ctx.fillText(v.toFixed(2), 2, y+4);
   }
-  ctx.fillText(fmtDateBR(dated[0].date), padL, h-8);
-  if(dated.length>1){ const lbl = fmtDateBR(dated[dated.length-1].date); ctx.fillText(lbl, w-padR-ctx.measureText(lbl).width, h-8); }
+  const stp = Math.max(1, Math.ceil(udates.length / Math.max(1, Math.floor((w-padL)/48))));
+  ctx.textAlign = 'center';
+  udates.forEach((d,i)=>{ if(i%stp && i!==udates.length-1) return; ctx.fillText(fmtDateBR(d).slice(0,5), xAt(d), h-8); });
+  ctx.textAlign = 'left';
   talhaoGroups().forEach((nm,gi)=>{
     const list = dated.filter(p=>p.talhao===nm);
     if(!list.length) return;
     const col = talhaoColors[gi%talhaoColors.length];
+    const clear = list.filter(p=> !isCloudy(p)), use = clear.length>=2 ? clear : list;
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
-    list.forEach((p,i)=>{ const x=xAt(p.date), y=yAt(p.mean); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
+    use.forEach((p,i)=>{ const x=xAt(p.date), y=yAt(p.mean); if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y); });
     ctx.stroke();
-    ctx.fillStyle = col;
-    list.forEach(p=>{ ctx.beginPath(); ctx.arc(xAt(p.date), yAt(p.mean), 3.5, 0, Math.PI*2); ctx.fill(); });
+    list.forEach(p=>{
+      ctx.beginPath(); ctx.arc(xAt(p.date), yAt(p.mean), 3.5, 0, Math.PI*2);
+      if(isCloudy(p) && clear.length>=2){ ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#9aa8a0'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      else { ctx.fillStyle = col; ctx.fill(); }
+    });
   });
 }
 
@@ -1317,8 +1446,9 @@ function buildExportCanvas(item, opts){
   g.fillStyle = '#eef3ef'; g.fillRect(ix, iy, iw, ih);
   g.imageSmoothingEnabled = false;
   g.drawImage(src, ix, iy, iw, ih);
-  if(item.trt && item.geo) drawTrtOnCanvas(g, item, ix, iy, iw/w, ih/h);
+  if(item.geo) drawTrtOnCanvas(g, item, ix, iy, iw/w, ih/h);
   if(opts.flags && item.geo) drawFlagsOnCanvas(g, item, ix, iy, iw/w, ih/h);
+  if(opts.cloud) pdfCloudBadge(g, item, {x:ix, y:iy, w:iw, h:ih});
   const mode = opts.mode || item.mode;
   const ly = iy + ih + 20, lw = Math.min(560, W-48), lx = 24;
   if(opts.chips){
@@ -1351,11 +1481,11 @@ function getSignature(){ const el = document.getElementById('sigInput'); return 
 function ndviExportOpts(p){
   const scaleTxt = {scene:'escala por data', common:'escala comum entre datas', fixed:'escala fixa 0–1'}[scaleModeNdvi()];
   const sub = [p.date ? 'Data: '+fmtDateBR(p.date) : null, p.source==='sat' ? 'Sentinel-2 (10 m)' : null,
-               p.areaHa!=null ? fmtNum(p.areaHa,1)+' ha' : null, p.cloudPct!=null ? 'nuvem no talhão: '+fmtNum(p.cloudPct,0)+'%' : null].filter(Boolean).join('  ·  ');
+               p.areaHa!=null ? fmtNum(p.areaHa,1)+' ha' : null, cloudNoteTxt(p) || null].filter(Boolean).join('  ·  ');
   const stats = 'NDVI médio '+fmtNum(p.mean,3)+'  ·  mediana '+fmtNum(p.median,3)+'  ·  mín '+fmtNum(p.min,3)+'  ·  máx '+fmtNum(p.max,3);
   const legendNote = (p.mode==='gray' ? 'Escuro = menos vegetação · claro = mais vegetação' : 'Marrom = solo exposto · verde-claro = pouca vegetação · verde-escuro = mais vegetação') + '  ·  ' + scaleTxt
     + (flags.length && p.geo ? '  ·  ● = bandeiras' : '');
-  return { title: 'NDVI — '+(p.talhao || 'Área'), sub, stats, legendNote, chips: p.mode==='color' ? ndviLegendStops(p, 'color') : null, flags: true };
+  return { title: 'NDVI — '+(p.talhao || 'Área'), sub, stats, legendNote, chips: p.mode==='color' ? ndviLegendStops(p, 'color') : null, flags: true, cloud: p.source==='sat' };
 }
 
 async function exportNdviScene(idx){
@@ -1400,8 +1530,8 @@ function buildLaudoCanvas(p){
   g.fillStyle = G; g.font = 'bold 34px sans-serif'; g.fillText('Laudo de vegetação (NDVI) — '+(p.talhao||'Talhão'), M, 64);
   g.fillStyle = MU; g.font = '19px sans-serif';
   const sub = [p.date ? 'Data da imagem: '+fmtDateBR(p.date) : null, p.source==='sat' ? 'Satélite Sentinel-2 (10 m)' : null,
-    p.areaHa!=null ? 'Área: '+fmtNum(p.areaHa,1)+' ha' : null, p.cloudPct!=null ? 'Nuvem no talhão: '+fmtNum(p.cloudPct,0)+'%' : null].filter(Boolean).join('   ·   ');
-  g.fillText(sub, M, 100);
+    p.areaHa!=null ? 'Área: '+fmtNum(p.areaHa,1)+' ha' : null, cloudNoteTxt(p) || null].filter(Boolean).join('   ·   ');
+  g.fillText(fitText(g, sub, W-2*M), M, 100);
   const sig = getSignature();
   g.fillText('Responsável: '+(sig || 'Me. Braiam Heine de Assis · (64) 99695-6175')+'   ·   Emitido em '+new Date().toLocaleDateString('pt-BR'), M, 130);
   g.strokeStyle = '#95d5b2'; g.lineWidth = 3; g.beginPath(); g.moveTo(M,155); g.lineTo(W-M,155); g.stroke();
@@ -1417,6 +1547,7 @@ function buildLaudoCanvas(p){
     g.imageSmoothingEnabled = false; g.drawImage(b.src, ix, y+12, iw, ih);
     g.strokeStyle = '#cfd8d2'; g.lineWidth = 1; g.strokeRect(ix+.5, y+12.5, iw-1, ih-1);
     if(p.geo){ drawTrtOnCanvas(g, p, ix, y+12, iw/p.width, ih/p.height); drawFlagsOnCanvas(g, p, ix, y+12, iw/p.width, ih/p.height); }
+    pdfCloudBadge(g, p, {x:ix, y:y+12, w:iw, h:ih});
   });
   y += 12 + ih + 34;
   // legenda
@@ -1651,6 +1782,114 @@ function niceNdviRange(vals){
   const st = niceStep((hi-lo)/4); lo = Math.floor(lo/st)*st; hi = lo + 4*st;
   return {minV: lo, maxV: hi, vr: hi-lo, dec: st<0.1 ? 2 : 1};
 }
+/* ---------- nuvem de cada data: no talhão e na cena inteira ---------- */
+const CLOUDY_PCT = 20;
+function isCloudy(p){ return !!p && ((p.cloudPct!=null && p.cloudPct>=CLOUDY_PCT) || !!p.maskIgnored); }
+function cloudNoteTxt(p, short){
+  if(!p || (p.cloudPct==null && p.sceneCloudPct==null)) return '';
+  const a = [];
+  if(p.cloudPct!=null) a.push(fmtNum(p.cloudPct,0)+'% do talhão'+(p.maskIgnored ? ' (máscara ignorada)' : ''));
+  if(p.sceneCloudPct!=null) a.push(fmtNum(p.sceneCloudPct,0)+'% da cena inteira');
+  if(p.missingPct!=null && p.missingPct>=2) a.push('sem imagem em '+fmtNum(p.missingPct,0)+'%');
+  return (short ? '☁ ' : 'Nuvem: ')+a.join(' · ');
+}
+function cloudGapTxt(p){
+  if(!p) return '';
+  if(p.maskIgnored) return 'Gerado ignorando a máscara de nuvem: se houver nuvem ou sombra, ela entrou nas médias.';
+  if((p.cloudPct!=null && p.cloudPct>=1) || (p.missingPct!=null && p.missingPct>=2))
+    return 'As falhas (partes sem cor) no NDVI são nuvem, sombra de nuvem ou falta de imagem; essa parte fica fora das médias.';
+  return '';
+}
+// selo com a nuvem da data, no canto de baixo da imagem
+function pdfCloudBadge(g, p, r){
+  const t = cloudNoteTxt(p, true);
+  if(!t || !r) return;
+  g.save();
+  let fs = 16; g.font = 'bold '+fs+'px sans-serif';
+  while(fs > 11 && g.measureText(t).width > r.w-24){ fs--; g.font = 'bold '+fs+'px sans-serif'; }
+  const txt = fitText(g, t, r.w-24), tw = g.measureText(txt).width, bh = fs+12;
+  const bx = r.x+6, by = r.y+r.h-bh-6;
+  g.fillStyle = isCloudy(p) ? 'rgba(255,243,214,0.94)' : 'rgba(255,255,255,0.9)';
+  g.fillRect(bx, by, tw+16, bh);
+  g.strokeStyle = isCloudy(p) ? '#d9a441' : '#b9c7be'; g.lineWidth = 1; g.strokeRect(bx+.5, by+.5, tw+15, bh-1);
+  g.fillStyle = isCloudy(p) ? '#7a4b00' : '#25332b'; g.textBaseline = 'middle';
+  g.fillText(txt, bx+8, by+bh/2+1);
+  g.restore();
+}
+// eixo das datas com espaço igual entre elas (não proporcional ao tempo)
+function dateAxis(list, x0, x1, pad){
+  const n = list.length; pad = pad!=null ? pad : 40;
+  const t0 = Date.parse(list[0].date);
+  return { n, X: (i)=> n>1 ? x0+pad + i*(x1-x0-2*pad)/(n-1) : (x0+x1)/2,
+    days: list.map(p=> Math.round((Date.parse(p.date)-t0)/86400000)) };
+}
+// datas, "dia N", nuvem e os intervalos longos sem imagem; devolve o y livre embaixo
+function drawDateAxis(g, list, ax, yb){
+  const n = list.length, step = n>14 ? Math.ceil(n/14) : 1;
+  const anyCloud = list.some(isCloudy);
+  g.save(); g.textAlign = 'center';
+  list.forEach((p,i)=>{
+    if(i%step && i!==n-1) return;
+    const x = ax.X(i);
+    g.font = '14px sans-serif'; g.fillStyle = '#4b5d52'; g.fillText(fmtDateBR(p.date).slice(0,5), x, yb+22);
+    g.font = '12px sans-serif'; g.fillStyle = '#8a9a90'; g.fillText('dia '+ax.days[i], x, yb+38);
+    if(isCloudy(p)){ g.font = 'bold 12px sans-serif'; g.fillStyle = '#9a6200'; g.fillText('☁ '+fmtNum(p.cloudPct||0,0)+'% nuvem', x, yb+54); }
+  });
+  // intervalo longo entre duas datas: escrito em cima do eixo
+  const gaps = []; for(let i=1;i<n;i++) gaps.push(ax.days[i]-ax.days[i-1]);
+  const med = gaps.length ? gaps.slice().sort((a,b)=>a-b)[Math.floor(gaps.length/2)] : 0;
+  g.font = 'italic 12px sans-serif';
+  for(let i=1;i<n;i++){
+    const d = gaps[i-1], sp = ax.X(i)-ax.X(i-1);
+    if(d < 15 || d < 2*med || sp < 80) continue;
+    const t = d+' dias', xm = (ax.X(i-1)+ax.X(i))/2, tw = g.measureText(t).width;
+    g.fillStyle = '#fff'; g.fillRect(xm-tw/2-5, yb-9, tw+10, 16);
+    g.fillStyle = '#a0662a'; g.fillText(t, xm, yb+4);
+  }
+  g.restore();
+  return yb + (anyCloud ? 64 : 48);
+}
+// linha que liga só as datas sem nuvem; data com nuvem vira círculo vazio (fora da linha)
+function drawSeries(g, pts, color, o){
+  o = o || {};
+  const ok = pts.filter(q=> q && q.y!=null && isFinite(q.y));
+  const clear = ok.filter(q=> !q.cloudy), use = clear.length>=2 ? clear : ok;
+  if(o.fill && use.length>1){
+    g.beginPath(); use.forEach((q,i)=>{ if(i) g.lineTo(q.x,q.y); else g.moveTo(q.x,q.y); });
+    g.lineTo(use[use.length-1].x, o.fill.yb); g.lineTo(use[0].x, o.fill.yb); g.closePath();
+    g.fillStyle = o.fill.color; g.fill();
+  }
+  g.strokeStyle = color; g.lineWidth = o.lw || 3; g.setLineDash([]); g.beginPath();
+  use.forEach((q,i)=>{ if(i) g.lineTo(q.x,q.y); else g.moveTo(q.x,q.y); }); g.stroke();
+  const r = o.r || 6;
+  ok.forEach(q=>{
+    g.beginPath(); g.arc(q.x, q.y, r, 0, Math.PI*2);
+    if(q.cloudy && clear.length>=2){ g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#a3aea7'; g.lineWidth = 2.5; g.stroke(); }
+    else { g.fillStyle = color; g.fill(); }
+  });
+  if(o.label){
+    g.save(); g.textAlign = 'center'; let lastR = -1e9, lastUp = true;
+    ok.forEach(q=>{
+      const t = o.label(q); if(!t) return;
+      g.font = 'bold 15px sans-serif'; const tw = g.measureText(t).width;
+      let up = !(q.x - tw/2 < lastR + 6 && lastUp);
+      if(o.yTop!=null && q.y - 14 < o.yTop + 10) up = false;
+      g.fillStyle = q.cloudy ? '#8f9a93' : '#25332b';
+      g.fillText(t, q.x, up ? q.y-13 : q.y+25);
+      lastR = q.x + tw/2; lastUp = up;
+    });
+    g.restore();
+  }
+  g.lineWidth = 1;
+}
+function cloudLegendNote(g, x, y, txt){
+  g.save();
+  g.beginPath(); g.arc(x+8, y-5, 6, 0, Math.PI*2); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#a3aea7'; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = '#6b7d72'; g.font = '15px sans-serif';
+  const yy = wrapText(g, txt, x+24, y, PDF_W-PDF_M-x-24, 21);
+  g.restore(); return yy;
+}
+
 /* ---------- tratamentos (faixas do talhão; faixas com o mesmo nome formam um tratamento) ---------- */
 const TRT_COLORS = ['#2d6a4f','#b0306f','#1d6fa5','#c77d00','#6a4c93','#5c5c5c'];
 function trtNorm(t){
@@ -1685,7 +1924,11 @@ function trtStats(p, gi){
   const pixHa = p.geo ? Math.abs(p.geo.rx*p.geo.ry)/10000 : null;
   const fake = {sorted, areaHa: pixHa!=null ? inside*pixHa : null};
   const z = sorted.length ? zoneStatsOf(fake) : zoneDefsNdvi.map(()=>({pct:0, ha:0}));
-  return { name: g.name, letter: g.label, color: g.color, n: sorted.length, inside,
+  // nome que o usuário não mudou (a própria letra ou "Tratamento A") não se repete: fica só "A + C"
+  const nl = g.name.toLowerCase().trim();
+  const isDefault = g.letters.some(L=> nl===L.toLowerCase() || nl==='tratamento '+L.toLowerCase()) || nl===g.label.toLowerCase();
+  return { name: g.name, letter: g.label, disp: isDefault ? g.label : g.label+' · '+g.name, tag: isDefault ? g.label : g.name,
+    color: g.color, n: sorted.length, inside,
     areaHa: fake.areaHa, mean: sorted.length ? sum/sorted.length : NaN, median: sorted.length ? percentile(sorted,0.5) : NaN,
     z, greenPct: z[2].pct + z[3].pct };
 }
@@ -1694,14 +1937,14 @@ function trtAllStats(p){ return trtGroups(p).map(g=> trtStats(p, g)); }
 function trtRefIndex(S){ const i = S.findIndex(t=> /testemunha|controle|padr[aã]o|check/i.test(t.name)); return i>=0 ? i : 0; }
 function trtDiffPhrase(t, ref){
   const d = t.mean - ref.mean;
-  return Math.abs(d) < 0.01 ? 'praticamente igual a '+ref.name : fmtNum(Math.abs(d),3)+(d>0 ? ' acima de ' : ' abaixo de ')+ref.name;
+  return Math.abs(d) < 0.01 ? 'praticamente igual a '+ref.tag : fmtNum(Math.abs(d),3)+(d>0 ? ' acima de ' : ' abaixo de ')+ref.tag;
 }
 function trtTableHtml(p){
   const S = trtAllStats(p);
-  const head = S.map(t=> `<th><span class="trt-dot" style="background:${t.color}"></span>${t.letter} · ${escapeHtml(t.name)}</th>`).join('');
+  const head = S.map(t=> `<th><span class="trt-dot" style="background:${t.color}"></span>${escapeHtml(t.disp)}</th>`).join('');
   const row = (k, f)=> `<tr><td>${k}</td>${S.map(t=>`<td>${f(t)}</td>`).join('')}</tr>`;
   const ri = trtRefIndex(S), ref = S[ri];
-  const notes = ref.n ? S.filter((t,i)=> i!==ri && t.n).map(t=> `${escapeHtml(t.letter+' · '+t.name)}: NDVI médio ${trtDiffPhrase(t, ref)} nesta data.`) : [];
+  const notes = ref.n ? S.filter((t,i)=> i!==ri && t.n).map(t=> `${escapeHtml(t.disp)}: NDVI médio ${trtDiffPhrase(t, ref)} nesta data.`) : [];
   return `<h2 style="margin-top:10px;">Tratamentos (cada faixa calculada à parte)</h2>
   <div style="overflow-x:auto;"><table class="trt-table"><tr><th></th>${head}</tr>
   ${row('Área', t=> t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha' : '—')}
@@ -1714,7 +1957,9 @@ function trtTableHtml(p){
 }
 // desenha as linhas de divisão e a letra de cada faixa sobre uma imagem desenhada no PDF
 function drawTrtOnCanvas(g, p, x, y, sx, sy){
-  if(!p.trt || !p.geo) return;
+  if(!p.geo) return;
+  drawPolyOnCanvas(g, p, x, y, sx, sy);
+  if(!p.trt) return;
   const t = trtNorm(p.trt), geo = p.geo;
   const px = (E,N)=> [x + (E-geo.e0)/geo.rx*sx, y + (N-geo.n0)/geo.ry*sy];
   const W = p.width*sx, H = p.height*sy;
@@ -1758,7 +2003,7 @@ function pdfTrtTable(g, p, y){
     if(r%2) { g.fillStyle = '#f7faf8'; g.fillRect(x0, y, PDF_W-2*PDF_M, rowH); }
     g.fillStyle = t.color; g.beginPath(); g.arc(x+18, y+18, 7, 0, Math.PI*2); g.fill();
     g.fillStyle = '#25332b'; g.font = 'bold 16px sans-serif';
-    g.fillText(fitText(g, t.letter+' · '+t.name, cols[0][1]-40), x+32, y+24);
+    g.fillText(fitText(g, t.disp, cols[0][1]-40), x+32, y+24);
     x += cols[0][1];
     g.font = '16px sans-serif';
     const vals = [t.areaHa!=null ? fmtNum(t.areaHa,1)+' ha' : '—', t.n ? fmtNum(t.mean,3) : '—', t.n ? fmtNum(t.median,3) : '—', pctTxt(t.greenPct), pctTxt(t.z[0].pct)];
@@ -1769,8 +2014,8 @@ function pdfTrtTable(g, p, y){
   const ref = S[ri];
   if(S.length>1 && ref.n){
     y += 26; g.fillStyle = PDF_MU; g.font = '15px sans-serif';
-    const txt = S.filter((t,i)=> i!==ri && t.n).map(t=> t.letter+' · '+t.name+': '+trtDiffPhrase(t, ref)).join('   ·   ');
-    y = wrapText(g, 'NDVI médio comparado com '+ref.name+' — '+txt+'.', PDF_M, y, PDF_W-2*PDF_M, 21);
+    const txt = S.filter((t,i)=> i!==ri && t.n).map(t=> t.disp+': '+trtDiffPhrase(t, ref)).join('   ·   ');
+    y = wrapText(g, 'NDVI médio comparado com '+ref.tag+' — '+txt+'.', PDF_M, y, PDF_W-2*PDF_M, 21);
   }
   return y;
 }
@@ -1781,7 +2026,7 @@ function pdfTreatmentsPage(list){
   const S = trtAllStats(last), NG = S.length;
   const {c, g} = pdfNewPage();
   let y = pdfHeader(g, 'Comparação de tratamentos — '+(last.talhao||'Talhão'),
-    S.map(t=> t.letter+' · '+t.name).join('   ×   ')+'   ·   última data: '+fmtDateBR(last.date)+'   ·   cada faixa calculada à parte');
+    S.map(t=> t.disp).join('   ×   ')+'   ·   última data: '+fmtDateBR(last.date)+'   ·   cada faixa calculada à parte');
   // imagens
   const rgbC = rgbCanvasOf(last), ndC = ndviFixedCanvas(last);
   const gap = 30, boxH = NG>2 ? 400 : 460, boxW = rgbC ? Math.floor((PDF_W-2*PDF_M-gap)/2) : PDF_W-2*PDF_M;
@@ -1800,7 +2045,7 @@ function pdfTreatmentsPage(list){
     const bx = PDF_M + i*(bw+bgap);
     g.fillStyle = '#f4f7f5'; g.fillRect(bx, y, bw, 150);
     g.fillStyle = t.color; g.fillRect(bx, y, 8, 150);
-    g.font = 'bold '+(small?18:21)+'px sans-serif'; g.fillText(fitText(g, t.letter+' · '+t.name, bw-34), bx+22, y+34);
+    g.font = 'bold '+(small?18:21)+'px sans-serif'; g.fillText(fitText(g, t.disp, bw-34), bx+22, y+34);
     g.fillStyle = PDF_G; g.font = 'bold '+(small?34:40)+'px sans-serif'; g.fillText(t.n ? fmtNum(t.mean,3) : '—', bx+22, y+84);
     g.fillStyle = PDF_MU; g.font = (small?'14px':'16px')+' sans-serif';
     g.fillText(fitText(g, 'NDVI médio · mediana '+(t.n?fmtNum(t.median,3):'—'), bw-34), bx+22, y+110);
@@ -1830,28 +2075,26 @@ function pdfTreatmentsPage(list){
   if(withT.length>1 && y < PDF_H-400){
     y = pdfSectionTitle(g, 'NDVI médio de cada tratamento ao longo das datas', y); y += 14;
     const SS = withT.map(p=> trtAllStats(p));
-    const x0 = PDF_M+60, x1 = PDF_W-PDF_M-30, h = Math.min(220, PDF_H-y-250), yb = y+h;
+    const x0 = PDF_M+60, x1 = PDF_W-PDF_M-30, h = Math.min(220, PDF_H-y-290), yb = y+h;
     const vals = [].concat(...SS).filter(t=>t.n).map(t=>t.mean);
     const {minV, vr, dec} = niceNdviRange(vals);
-    const t0 = Date.parse(withT[0].date), tr = (Date.parse(withT[withT.length-1].date)-t0)||1;
-    const X = (p)=> x0+30 + (Date.parse(p.date)-t0)/tr*(x1-x0-60), Y = (v)=> yb - (v-minV)/vr*h;
+    const ax = dateAxis(withT, x0, x1, 40), Y = (v)=> yb - (v-minV)/vr*h;
     g.font = '14px sans-serif'; g.strokeStyle = '#e3ece6'; g.lineWidth = 1;
     for(let k=0;k<=4;k++){ const v = minV+vr*k/4, yy = Y(v); g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.fillStyle='#6b7d72'; g.textAlign='right'; g.fillText(fmtNum(v,dec), x0-8, yy+5); }
-    g.textAlign = 'center';
-    withT.forEach(p=>{ g.fillStyle = '#6b7d72'; g.fillText(fmtDateBR(p.date).slice(0,5), X(p), yb+22); });
+    g.textAlign = 'left';
+    const yAxB = drawDateAxis(g, withT, ax, yb);
     S.forEach((ref,gi)=>{
       // a mesma série = o mesmo nome de tratamento em cada data
       const ser = SS.map(arr=> arr.find(t=> t.name.toLowerCase()===ref.name.toLowerCase()) || {n:0});
-      g.strokeStyle = ref.color; g.lineWidth = 3; g.beginPath(); let started = false;
-      ser.forEach((t,i)=>{ if(!t.n) return; const xx = X(withT[i]), yy = Y(t.mean); if(started) g.lineTo(xx,yy); else { g.moveTo(xx,yy); started = true; } });
-      g.stroke();
-      ser.forEach((t,i)=>{ if(!t.n) return; g.fillStyle = ref.color; g.beginPath(); g.arc(X(withT[i]), Y(t.mean), 5, 0, Math.PI*2); g.fill(); });
+      drawSeries(g, ser.map((t,i)=> t.n ? {x: ax.X(i), y: Y(t.mean), cloudy: isCloudy(withT[i])} : null), ref.color, {r:5});
     });
     g.textAlign = 'left'; g.lineWidth = 1;
     g.font = 'bold 15px sans-serif';
-    let lx = x0;
-    S.forEach(t=>{ const lb = t.letter+' · '+t.name; g.fillStyle = t.color; g.fillRect(lx, yb+36, 22, 6); g.fillText(lb, lx+30, yb+44); lx += 30 + g.measureText(lb).width + 30; });
-    y = yb + 80;
+    let lx = x0, ly = yAxB + 8;
+    S.forEach(t=>{ const lb = t.disp; g.fillStyle = t.color; g.fillRect(lx, ly-8, 22, 6); g.fillText(lb, lx+30, ly); lx += 30 + g.measureText(lb).width + 30; });
+    y = ly + 14;
+    if(withT.some(isCloudy)){ y = cloudLegendNote(g, PDF_M, y+20, 'Círculo vazio = data com nuvem no talhão; fica fora da linha porque a nuvem e a sombra puxam o NDVI para baixo.'); }
+    y += 26;
   }
   // leitura
   const ri = trtRefIndex(S), ref = S[ri];
@@ -1860,9 +2103,9 @@ function pdfTreatmentsPage(list){
     const best = S.filter(t=>t.n).reduce((a,b)=> b.mean>a.mean ? b : a);
     const others = S.filter((t,i)=> i!==ri && t.n);
     const lines = [
-      'Na última data, '+(others.every(t=> Math.abs(t.mean-ref.mean)<0.02) ? 'os tratamentos estão com NDVI médio praticamente igual.' : best.letter+' · '+best.name+' está à frente no NDVI médio ('+fmtNum(best.mean,2)+').'),
-      'Comparado com '+ref.name+' ('+fmtNum(ref.mean,2)+'): '+others.map(t=> t.name+' '+trtDiffPhrase(t, ref).replace(' de '+ref.name, '')).join('; ')+'.',
-      'Massa verde: '+S.map(t=> t.name+' '+pctTxt(t.greenPct)).join(' · ')+'.',
+      'Na última data, '+(others.every(t=> Math.abs(t.mean-ref.mean)<0.02) ? 'os tratamentos estão com NDVI médio praticamente igual.' : best.disp+' está à frente no NDVI médio ('+fmtNum(best.mean,2)+').'),
+      'Comparado com '+ref.tag+' ('+fmtNum(ref.mean,2)+'): '+others.map(t=> t.tag+' '+trtDiffPhrase(t, ref).replace(' de '+ref.tag, '')).join('; ')+'.',
+      'Massa verde: '+S.map(t=> t.tag+' '+pctTxt(t.greenPct)).join(' · ')+'.',
       'Compare sempre na mesma data e com pouca nuvem; diferença de solo, relevo ou data de plantio entre as faixas também muda o NDVI.'
     ];
     g.font = '18px sans-serif';
@@ -1874,10 +2117,10 @@ function pdfTreatmentsPage(list){
 /* ---------- página: evolução da massa verde ao longo das datas ---------- */
 function greenSeriesOf(list){
   const t0 = Date.parse(list[0].date);
-  return list.map(p=>{
+  return list.map((p,i)=>{
     const z = zoneStatsOf(p);
     const gp = z[2].pct + z[3].pct;
-    return { p, z, day: Math.round((Date.parse(p.date)-t0)/86400000), greenPct: gp,
+    return { p, i, cloudy: isCloudy(p), z, day: Math.round((Date.parse(p.date)-t0)/86400000), greenPct: gp,
       greenHa: p.areaHa!=null ? p.areaHa*gp/100 : null, soilPct: z[0].pct };
   });
 }
@@ -1888,40 +2131,54 @@ function pdfGreenMassPage(list){
   let y = pdfHeader(g, 'Evolução da massa verde — '+(list[0].talhao||'Talhão'),
     'Quanto do talhão está verde em cada data. Massa verde = vegetação moderada + densa (NDVI 0,4 ou mais).');
   const x0 = PDF_M+60, x1 = PDF_W-PDF_M-30;
-  const t0 = Date.parse(list[0].date), tr = (Date.parse(list[list.length-1].date)-t0)||1;
-  const X = (s)=> list.length>1 ? x0+40 + (Date.parse(s.p.date)-t0)/tr*(x1-x0-80) : (x0+x1)/2;
+  const ax = dateAxis(list, x0, x1, 60), X = (s)=> ax.X(s.i);
   const dateLbl = (s)=> fmtDateBR(s.p.date).slice(0,5);
+  const anyCloud = S.some(s=> s.cloudy);
 
   // 1) cobertura empilhada por data
-  y = pdfSectionTitle(g, 'Cobertura do talhão em cada data (%)', y); y += 14;
-  const h1 = 330, yb = y + h1;
+  y = pdfSectionTitle(g, 'Cobertura do talhão em cada data (%)', y); y += 30;
+  const h1 = 290, yb = y + h1;
   g.font = '14px sans-serif'; g.strokeStyle = '#e3ece6'; g.lineWidth = 1;
   [0,25,50,75,100].forEach(v=>{ const yy = yb - v/100*h1; g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.fillStyle='#6b7d72'; g.textAlign='right'; g.fillText(v+'%', x0-8, yy+5); });
   g.textAlign = 'left';
-  const bw = Math.max(26, Math.min(80, (x1-x0-40)/Math.max(1,S.length)*0.55));
+  const spacing = S.length>1 ? (ax.X(1)-ax.X(0)) : 200;
+  const bw = Math.max(22, Math.min(80, spacing*0.5));
   S.forEach(s=>{
-    const cx = X(s); let acc = 0;
+    const cx = X(s);
+    // parte do talhão sem dado (nuvem ou sem imagem) em cinza listrado, no topo da barra
+    const lost = s.p.maskIgnored ? (s.p.missingPct||0) : Math.min(100, (s.p.cloudPct||0) + (s.p.missingPct||0));
+    const vf = Math.max(0, 1 - lost/100);
+    let acc = 0;
     s.z.forEach((z,i)=>{
-      const hh = z.pct/100*h1;
+      const hh = z.pct/100*h1*vf;
       const rgb = zoneColorRgb(i);
       g.fillStyle = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; g.fillRect(cx-bw/2, yb-acc-hh, bw, hh);
       acc += hh;
     });
-    g.strokeStyle = '#9aa8a0'; g.strokeRect(cx-bw/2+.5, yb-h1+.5, bw-1, h1-1);
-    g.fillStyle = '#25332b'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
-    g.fillText(fmtNum(s.greenPct,0)+'% verde', cx, yb-h1-10);
-    g.font = '14px sans-serif'; g.fillStyle = '#6b7d72';
-    g.fillText(dateLbl(s), cx, yb+22); g.fillText('dia '+s.day, cx, yb+40);
-    if(s.p.cloudPct!=null && s.p.cloudPct>=20){ g.fillStyle = '#b7791f'; g.fillText('☁ '+fmtNum(s.p.cloudPct,0)+'%', cx, yb+58); }
+    if(vf < 0.995){
+      const top = yb-h1, hh = h1-acc;
+      g.save(); g.beginPath(); g.rect(cx-bw/2, top, bw, hh); g.clip();
+      g.fillStyle = '#e4e8e5'; g.fillRect(cx-bw/2, top, bw, hh);
+      g.strokeStyle = '#b8c1bb'; g.lineWidth = 2;
+      for(let k=-hh; k<bw+hh; k+=10){ g.beginPath(); g.moveTo(cx-bw/2+k, top); g.lineTo(cx-bw/2+k+hh, top+hh); g.stroke(); }
+      g.restore();
+    }
+    g.strokeStyle = '#9aa8a0'; g.lineWidth = 1; g.strokeRect(cx-bw/2+.5, yb-h1+.5, bw-1, h1-1);
+    g.fillStyle = s.cloudy ? '#8f9a93' : '#25332b'; g.font = 'bold '+(spacing<70 ? 13 : 16)+'px sans-serif'; g.textAlign = 'center';
+    g.fillText(fmtNum(s.greenPct,0)+'%', cx, yb-h1-10);
   });
   g.textAlign = 'left';
-  y = yb + 74;
-  pdfLegendChips(g, zoneDefsNdvi.map((z,i)=>({rgb: zoneColorRgb(i), label: ['Solo','Esparsa','Moderada','Densa'][i]})), PDF_M, y, 'Classes:');
-  y += 44;
+  y = drawDateAxis(g, list, ax, yb) + 10;
+  const chips = zoneDefsNdvi.map((z,i)=>({rgb: zoneColorRgb(i), label: ['Solo','Esparsa','Moderada','Densa'][i]}));
+  if(S.some(s=> (s.p.cloudPct||0)+(s.p.missingPct||0) >= 0.5 && !s.p.maskIgnored)) chips.push({rgb:[220,225,222], label:'Nuvem / sem imagem'});
+  pdfLegendChips(g, chips, PDF_M, y, 'Classes:');
+  y += 26; g.fillStyle = PDF_MU; g.font = '15px sans-serif';
+  y = wrapText(g, 'Número em cima de cada barra = % do talhão com massa verde (NDVI 0,4 ou mais), contado na parte sem nuvem.', PDF_M, y, PDF_W-2*PDF_M, 21);
+  y += 24;
 
   // 2) massa verde (ha ou %) ao longo dos dias
-  y = pdfSectionTitle(g, hasHa ? 'Área com massa verde (ha)' : 'Massa verde (% do talhão)', y); y += 14;
-  const h2 = 230, y2b = y + h2;
+  y = pdfSectionTitle(g, hasHa ? 'Área com massa verde (ha)' : 'Massa verde (% do talhão)', y); y += 30;
+  const h2 = 200, y2b = y + h2;
   const vals = S.map(s=> hasHa ? s.greenHa : s.greenPct);
   const vtop = Math.max(...vals, 0.1)*1.02, vst = hasHa ? niceStep(vtop/4) : 25;
   const nT = hasHa ? Math.max(2, Math.ceil(vtop/vst)) : 4, vmax = nT*vst;
@@ -1929,19 +2186,22 @@ function pdfGreenMassPage(list){
   for(let k=0;k<=nT;k++){ const v = vst*k, yy = y2b - k/nT*h2; g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.fillStyle='#6b7d72'; g.textAlign='right'; g.fillText(fmtNum(v, vst<1 ? 1 : 0), x0-8, yy+5); }
   g.textAlign = 'left';
   const Y2 = (v)=> y2b - v/vmax*h2;
-  g.beginPath(); S.forEach((s,i)=>{ const xx=X(s), yy=Y2(vals[i]); if(i) g.lineTo(xx,yy); else g.moveTo(xx,yy); });
-  g.lineTo(X(S[S.length-1]), y2b); g.lineTo(X(S[0]), y2b); g.closePath();
-  g.fillStyle = 'rgba(64,145,108,0.18)'; g.fill();
-  g.strokeStyle = '#2d6a4f'; g.lineWidth = 3; g.beginPath();
-  S.forEach((s,i)=>{ const xx=X(s), yy=Y2(vals[i]); if(i) g.lineTo(xx,yy); else g.moveTo(xx,yy); }); g.stroke();
-  S.forEach((s,i)=>{
-    g.fillStyle = '#2d6a4f'; g.beginPath(); g.arc(X(s), Y2(vals[i]), 6, 0, Math.PI*2); g.fill();
-    g.fillStyle = '#25332b'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
-    g.fillText(hasHa ? fmtNum(vals[i],1)+' ha' : fmtNum(vals[i],0)+'%', X(s), Y2(vals[i])-12);
-    g.font = '14px sans-serif'; g.fillStyle = '#6b7d72'; g.fillText(dateLbl(s), X(s), y2b+22);
-  });
+  const pts2 = S.map((s,i)=>({x: X(s), y: Y2(vals[i]), cloudy: s.cloudy, v: vals[i]}));
+  drawSeries(g, pts2, '#2d6a4f', {fill:{yb: y2b, color:'rgba(64,145,108,0.16)'}, yTop: y2b-h2,
+    label: q=> hasHa ? fmtNum(q.v,1)+' ha' : fmtNum(q.v,0)+'%'});
   g.textAlign = 'left'; g.lineWidth = 1;
-  y = y2b + 56;
+  y = drawDateAxis(g, list, ax, y2b) + 4;
+  // explica o salto: a massa verde só conta NDVI 0,4 ou mais
+  const SC = S.filter(s=> !s.cloudy).length>=2 ? S.filter(s=> !s.cloudy) : S;
+  let jump = null;
+  for(let i=1;i<SC.length;i++){ const d = SC[i].greenPct-SC[i-1].greenPct; if(!jump || Math.abs(d)>Math.abs(jump.d)) jump = {d, a: SC[i-1], b: SC[i]}; }
+  g.fillStyle = PDF_MU; g.font = '15px sans-serif';
+  if(jump && Math.abs(jump.d) >= 40){
+    y = wrapText(g, 'Por que a linha dá um salto: a massa verde conta só a área com NDVI 0,4 ou mais. Entre '+fmtDateBR(jump.a.p.date)+' e '+fmtDateBR(jump.b.p.date)
+      +' ('+(jump.b.day-jump.a.day)+' dias) a lavoura '+(jump.d>0 ? 'passou' : 'caiu abaixo')+' desse ponto de uma vez, de '+pctTxt(jump.a.greenPct)+' para '+pctTxt(jump.b.greenPct)+' do talhão. É o crescimento da cultura, não erro da imagem.', PDF_M, y, PDF_W-2*PDF_M, 21);
+  }
+  if(anyCloud) y = cloudLegendNote(g, PDF_M, y+20, 'Círculo vazio = data com nuvem no talhão; fica fora da linha.');
+  y += 30;
 
   // 3) tabela data a data
   const cols = [['Data',150],['Dia',80],['NDVI médio',150],[hasHa?'Massa verde':'Massa verde',230],['Solo',120],['Ritmo desde a data anterior',PDF_W-2*PDF_M-730]];
@@ -1951,10 +2211,11 @@ function pdfGreenMassPage(list){
   const rowsMax = Math.max(1, Math.floor((PDF_H-300-y)/30));
   const rows = S.length <= rowsMax ? S.map((s,i)=>i) : [0].concat(S.map((s,i)=>i).slice(-(rowsMax-1)));
   rows.forEach(i=>{
-    const s = S[i], prev = i>0 ? S[i-1] : null;
+    const s = S[i];
+    let prev = null; if(!s.cloudy){ for(let k=i-1;k>=0;k--){ if(!S[k].cloudy){ prev = S[k]; break; } } }
     g.fillStyle = '#25332b'; g.font = '16px sans-serif'; let cx = PDF_M+10;
     const gTxt = (s.greenHa!=null ? fmtNum(s.greenHa,1)+' ha · ' : '')+pctTxt(s.greenPct);
-    let rTxt = 'primeira data';
+    let rTxt = s.cloudy ? '☁ '+fmtNum(s.p.cloudPct||0,0)+'% nuvem: fora da conta' : (i>0 ? 'primeira data sem nuvem' : 'primeira data');
     if(prev){
       const dd = Math.max(1, s.day-prev.day);
       const dv = hasHa ? (s.greenHa-prev.greenHa) : (s.greenPct-prev.greenPct);
@@ -1962,9 +2223,11 @@ function pdfGreenMassPage(list){
       rTxt = (dv>=0?'+':'−')+fmtNum(Math.abs(dv), 1)+(hasHa?' ha':' p.p.')+' em '+dd+' dias ('+(perDay>=0?'+':'−')+fmtNum(Math.abs(perDay), hasHa?2:1)+(hasHa?' ha':' p.p.')+'/dia)';
     }
     const cells = [fmtDateBR(s.p.date), String(s.day), fmtNum(s.p.mean,2), gTxt, pctTxt(s.soilPct), rTxt];
+    if(s.cloudy) g.fillStyle = '#8f9a93';
     cells.forEach((t,k)=>{
       if(k===5 && prev){ const up = t.charAt(0)==='+'; g.fillStyle = up ? '#1f7a43' : '#c0392b'; }
-      g.fillText(t, cx, y+21); cx += cols[k][1]; g.fillStyle = '#25332b';
+      else if(s.cloudy) g.fillStyle = k===5 ? '#9a6200' : '#8f9a93';
+      g.fillText(t, cx, y+21); cx += cols[k][1]; g.fillStyle = s.cloudy ? '#8f9a93' : '#25332b';
     });
     g.strokeStyle = '#e3ece6'; g.beginPath(); g.moveTo(PDF_M, y+30.5); g.lineTo(PDF_W-PDF_M, y+30.5); g.stroke();
     y += 30;
@@ -1974,20 +2237,21 @@ function pdfGreenMassPage(list){
   // 4) leitura
   if(S.length>1 && y < PDF_H-170){
     y = pdfSectionTitle(g, 'Leitura', y); y += 12;
-    const a = S[0], b = S[S.length-1];
+    const SL = S.filter(s=> !s.cloudy).length>=2 ? S.filter(s=> !s.cloudy) : S;
+    const a = SL[0], b = SL[SL.length-1];
     const dTot = hasHa ? b.greenHa-a.greenHa : b.greenPct-a.greenPct, u = hasHa ? ' ha' : ' p.p.';
     const lines = [];
-    lines.push('Em '+b.day+' dias, a massa verde '+(Math.abs(dTot) < (hasHa ? 0.05*(list[0].areaHa||1) : 3) ? 'ficou praticamente estável' : (dTot>0?'aumentou ':'diminuiu ')+fmtNum(Math.abs(dTot),1)+u)
+    lines.push('Em '+(b.day-a.day)+' dias, a massa verde '+(Math.abs(dTot) < (hasHa ? 0.05*(list[0].areaHa||1) : 3) ? 'ficou praticamente estável' : (dTot>0?'aumentou ':'diminuiu ')+fmtNum(Math.abs(dTot),1)+u)
       +' (de '+pctTxt(a.greenPct)+' para '+pctTxt(b.greenPct)+' do talhão).');
     let best = null, worst = null;
-    for(let i=1;i<S.length;i++){
-      const dd = Math.max(1, S[i].day-S[i-1].day), r = (S[i].greenPct-S[i-1].greenPct)/dd;
+    for(let i=1;i<SL.length;i++){
+      const dd = Math.max(1, SL[i].day-SL[i-1].day), r = (SL[i].greenPct-SL[i-1].greenPct)/dd;
       if(!best || r>best.r) best = {r, i}; if(!worst || r<worst.r) worst = {r, i};
     }
-    if(best && best.r > 0.05) lines.push('Maior ganho: entre '+fmtDateBR(S[best.i-1].p.date)+' e '+fmtDateBR(S[best.i].p.date)+' (+'+fmtNum(best.r,1)+' p.p. por dia).');
-    if(worst && worst.r < -0.05) lines.push('Maior perda: entre '+fmtDateBR(S[worst.i-1].p.date)+' e '+fmtDateBR(S[worst.i].p.date)+' ('+fmtNum(worst.r,1)+' p.p. por dia).');
-    const cloudy = S.filter(s=> s.p.cloudPct!=null && s.p.cloudPct>=20);
-    if(cloudy.length) lines.push('Datas com nuvem no talhão ('+cloudy.map(s=>fmtDateBR(s.p.date).slice(0,5)).join(', ')+'): a área sob nuvem fica sem dado, então confira essas datas com cuidado.');
+    if(best && best.r > 0.05) lines.push('Maior ganho: entre '+fmtDateBR(SL[best.i-1].p.date)+' e '+fmtDateBR(SL[best.i].p.date)+' (+'+fmtNum(best.r,1)+' p.p. por dia).');
+    if(worst && worst.r < -0.05) lines.push('Maior perda: entre '+fmtDateBR(SL[worst.i-1].p.date)+' e '+fmtDateBR(SL[worst.i].p.date)+' ('+fmtNum(worst.r,1)+' p.p. por dia).');
+    const cloudy = S.filter(s=> s.cloudy);
+    if(cloudy.length) lines.push('Datas com nuvem no talhão ('+cloudy.map(s=>fmtDateBR(s.p.date).slice(0,5)+' '+fmtNum(s.p.cloudPct||0,0)+'%').join(', ')+') ficaram fora dessas contas: a nuvem e a sombra baixam o NDVI e deixam parte do talhão sem dado.');
     g.font = '18px sans-serif';
     lines.forEach(t=>{ if(y > PDF_H-110) return; g.fillStyle = PDF_G; g.beginPath(); g.arc(PDF_M+6, y-6, 4, 0, Math.PI*2); g.fill(); g.fillStyle = '#25332b'; y = wrapText(g, t, PDF_M+22, y, PDF_W-2*PDF_M-22, 25) + 4; });
   }
@@ -2022,7 +2286,9 @@ function pdfSummaryPage(list, ch){
     } else {
       lines.push('Não foi possível comparar pixel a pixel (imagens sem localização compatível); veja as médias e a cobertura por data.');
     }
-  } else {
+  }
+  if(list.some(isCloudy)) lines.push('Datas com nuvem no talhão: '+list.filter(isCloudy).map(p=> fmtDateBR(p.date)+' ('+fmtNum(p.cloudPct||0,0)+'%)').join(', ')+'. Nelas o NDVI fica mais baixo onde há nuvem ou sombra; compare com cuidado.');
+  if(list.length<=1){
     const z = zoneStatsOf(first);
     lines.push('NDVI médio '+fmtNum(first.mean,2)+' · mediana '+fmtNum(first.median,2)+'.');
     lines.push('Cobertura: '+z.map(q=>q.short.toLowerCase()+' '+pctTxt(q.pct)).join(' · ')+'.');
@@ -2035,30 +2301,24 @@ function pdfSummaryPage(list, ch){
   // gráfico de evolução do NDVI médio
   if(list.length>1){
     y = pdfSectionTitle(g, 'Evolução do NDVI médio', y); y += 10;
-    const x0 = PDF_M+50, x1 = PDF_W-PDF_M-20, y0 = y, h = 300;
+    y += 16;
+    const x0 = PDF_M+50, x1 = PDF_W-PDF_M-20, y0 = y, h = 260;
     const vals = list.map(p=>p.mean);
     const {minV, vr} = niceNdviRange(vals);
-    const t0 = Date.parse(first.date), t1 = Date.parse(last.date), tr = (t1-t0)||1;
-    const X = (p)=> x0 + (Date.parse(p.date)-t0)/tr*(x1-x0), Y = (v)=> y0 + (1-(v-minV)/vr)*h;
+    const ax = dateAxis(list, x0, x1, 50), Y = (v)=> y0 + (1-(v-minV)/vr)*h;
     g.font = '15px sans-serif'; g.strokeStyle = '#e3ece6'; g.lineWidth = 1;
     for(let k=0;k<=4;k++){ const v = minV+vr*k/4, yy = Y(v); g.beginPath(); g.moveTo(x0,yy); g.lineTo(x1,yy); g.stroke(); g.fillStyle = '#6b7d72'; g.textAlign='right'; g.fillText(fmtNum(v,2), x0-8, yy+5); }
     g.textAlign = 'left';
-    g.strokeStyle = '#2d6a4f'; g.lineWidth = 3; g.beginPath();
-    list.forEach((p,i)=>{ if(i) g.lineTo(X(p),Y(p.mean)); else g.moveTo(X(p),Y(p.mean)); }); g.stroke();
-    list.forEach((p,i)=>{
-      g.fillStyle = '#2d6a4f'; g.beginPath(); g.arc(X(p), Y(p.mean), 6, 0, Math.PI*2); g.fill();
-      g.fillStyle = '#25332b'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
-      g.fillText(fmtNum(p.mean,2), X(p), Y(p.mean)-12);
-      g.font = '14px sans-serif'; g.fillStyle = '#6b7d72';
-      if(list.length<=8 || i===0 || i===list.length-1) g.fillText(fmtDateBR(p.date).slice(0,5), X(p), y0+h+22);
-    });
-    g.textAlign = 'left';
-    y = y0 + h + 60;
+    drawSeries(g, list.map((p,i)=>({x: ax.X(i), y: Y(p.mean), cloudy: isCloudy(p), v: p.mean})), '#2d6a4f',
+      {yTop: y0, label: q=> list.length<=12 ? fmtNum(q.v,2) : null});
+    y = drawDateAxis(g, list, ax, y0+h);
+    if(list.some(isCloudy)) y = cloudLegendNote(g, PDF_M, y+20, 'Círculo vazio = data com nuvem no talhão; fica fora da linha porque a nuvem e a sombra puxam o NDVI para baixo.');
+    y += 30;
   }
 
   // tabela por data
   y = pdfSectionTitle(g, 'Cobertura do talhão em cada data', y); y += 14;
-  const cols = [['Data',150],['NDVI médio',140],['Solo',150],['Esparsa',150],['Moderada',150],['Densa',150],['Nuvem',110]];
+  const cols = [['Data',150],['NDVI médio',140],['Solo',140],['Esparsa',140],['Moderada',140],['Densa',130],['Nuvem talhão / cena',200]];
   g.fillStyle = '#e8f5ec'; g.fillRect(PDF_M, y, PDF_W-2*PDF_M, 36);
   g.fillStyle = PDF_G; g.font = 'bold 16px sans-serif'; let cx = PDF_M+10;
   cols.forEach(([t,w])=>{ g.fillText(t, cx, y+24); cx += w; });
@@ -2067,9 +2327,10 @@ function pdfSummaryPage(list, ch){
   list.slice(0, maxRows).forEach((p,ri)=>{
     const z = zoneStatsOf(p);
     if(ri%2){ g.fillStyle = '#f6faf7'; g.fillRect(PDF_M, y, PDF_W-2*PDF_M, 32); }
-    const cells = [p.date ? fmtDateBR(p.date) : '—', fmtNum(p.mean,2)].concat(z.map(q=> pctTxt(q.pct))).concat([p.cloudPct!=null ? fmtNum(p.cloudPct,0)+'%' : '—']);
-    g.fillStyle = '#25332b'; g.font = '16px sans-serif'; cx = PDF_M+10;
-    cells.forEach((t,i)=>{ g.fillText(t, cx, y+22); cx += cols[i][1]; });
+    const cells = [p.date ? fmtDateBR(p.date) : '—', fmtNum(p.mean,2)].concat(z.map(q=> pctTxt(q.pct)))
+      .concat([(p.cloudPct!=null ? fmtNum(p.cloudPct,0)+'%' : '—')+' / '+(p.sceneCloudPct!=null ? fmtNum(p.sceneCloudPct,0)+'%' : '—')]);
+    g.font = '16px sans-serif'; cx = PDF_M+10;
+    cells.forEach((t,i)=>{ g.fillStyle = (i===6 && isCloudy(p)) ? '#9a6200' : '#25332b'; g.fillText(t, cx, y+22); cx += cols[i][1]; });
     y += 32;
   });
   if(maxRows < list.length){ g.fillStyle = PDF_MU; g.font = '15px sans-serif'; g.fillText('… e mais '+(list.length-maxRows)+' data(s) nas páginas seguintes.', PDF_M, y+22); }
@@ -2080,7 +2341,7 @@ function pdfSummaryPage(list, ch){
 function pdfScenePage(p){
   const {c, g} = pdfNewPage();
   const sub = [p.date ? 'Data da imagem: '+fmtDateBR(p.date) : null, p.areaHa!=null ? 'Área: '+fmtNum(p.areaHa,1)+' ha' : null,
-    p.cloudPct!=null ? 'Nuvem no talhão: '+fmtNum(p.cloudPct,0)+'%' : null].filter(Boolean).join('   ·   ');
+    cloudNoteTxt(p) || null].filter(Boolean).join('   ·   ');
   let y = pdfHeader(g, (p.talhao||'Talhão')+' — '+(p.date ? fmtDateBR(p.date) : 'sem data'), sub);
   const rgbC = rgbCanvasOf(p);
   const gap = 30, boxH = 640;
@@ -2088,17 +2349,22 @@ function pdfScenePage(p){
   const r1 = pdfDrawImage(g, p.canvas, 'NDVI (cores com contraste)', PDF_M, y, boxW, boxH);
   drawTrtOnCanvas(g, p, r1.x, r1.y, r1.w/p.width, r1.h/p.height);
   if(p.geo) drawFlagsOnCanvas(g, p, r1.x, r1.y, r1.w/p.width, r1.h/p.height);
+  pdfCloudBadge(g, p, r1);
   let bottom = r1.y + r1.h;
   if(rgbC){
     const r2 = pdfDrawImage(g, rgbC, 'Imagem real do satélite (cor verdadeira)', PDF_M+boxW+gap, y, boxW, boxH);
     drawTrtOnCanvas(g, p, r2.x, r2.y, r2.w/p.width, r2.h/p.height);
     if(p.geo) drawFlagsOnCanvas(g, p, r2.x, r2.y, r2.w/p.width, r2.h/p.height);
+    pdfCloudBadge(g, p, r2);
     bottom = Math.max(bottom, r2.y + r2.h);
   }
   y = bottom + 34;
   pdfLegendChips(g, ndviLegendStops(p, p.mode), PDF_M, y, 'Legenda do NDVI:'); y += 26;
   g.fillStyle = PDF_MU; g.font = '15px sans-serif';
-  g.fillText('Marrom = solo exposto · verde-claro = pouca vegetação · verde-escuro = mais vegetação.', PDF_M, y); y += 40;
+  g.fillText('Marrom = solo exposto · verde-claro = pouca vegetação · verde-escuro = mais vegetação.', PDF_M, y); y += 22;
+  const gapTxt = cloudGapTxt(p);
+  if(gapTxt){ g.fillStyle = isCloudy(p) ? '#9a6200' : PDF_MU; g.font = (isCloudy(p) ? 'bold ' : '')+'15px sans-serif'; y = wrapText(g, gapTxt, PDF_M, y, PDF_W-2*PDF_M, 21); }
+  y += 18;
 
   const stats = [['NDVI médio', p.mean], ['Mediana', p.median], ['Mínimo', p.min], ['Máximo', p.max]];
   const bw = Math.floor((PDF_W - 2*PDF_M - 3*16)/4);
@@ -2157,19 +2423,31 @@ function pdfComparePages(a, b, ch, onlyChanges, prefix){
     if(ra && rb){
       const r1 = pdfDrawImage(g, ra, 'Imagem real · '+fmtDateBR(a.date), PDF_M, y, boxW, boxH);
       const r2 = pdfDrawImage(g, rb, 'Imagem real · '+fmtDateBR(b.date), PDF_M+boxW+gap, y, boxW, boxH);
+      drawSceneOverlays(g, a, r1); drawSceneOverlays(g, b, r2);
+      pdfCloudBadge(g, a, r1); pdfCloudBadge(g, b, r2);
       bottom = Math.max(r1.y+r1.h, r2.y+r2.h) + 50;
     }
     const n1 = pdfDrawImage(g, ndviFixedCanvas(a), 'NDVI · '+fmtDateBR(a.date)+' (média '+fmtNum(a.mean,2)+')', PDF_M, bottom, boxW, boxH);
     const n2 = pdfDrawImage(g, ndviFixedCanvas(b), 'NDVI · '+fmtDateBR(b.date)+' (média '+fmtNum(b.mean,2)+')', PDF_M+boxW+gap, bottom, boxW, boxH);
+    drawSceneOverlays(g, a, n1); drawSceneOverlays(g, b, n2);
+    pdfCloudBadge(g, a, n1); pdfCloudBadge(g, b, n2);
     y = Math.max(n1.y+n1.h, n2.y+n2.h) + 34;
     pdfLegendChips(g, ndviLegendStops({lo:0, hi:1}, 'color'), PDF_M, y, 'Escala do NDVI:');
+    const cw = [a,b].filter(p=> cloudGapTxt(p));
+    if(cw.length){
+      y += 30; g.fillStyle = [a,b].some(isCloudy) ? '#9a6200' : PDF_MU; g.font = '15px sans-serif';
+      wrapText(g, 'Nuvem: '+[a,b].map(p=> fmtDateBR(p.date)+' '+(p.cloudPct!=null ? fmtNum(p.cloudPct,0)+'% do talhão' : '—')+(p.sceneCloudPct!=null ? ' ('+fmtNum(p.sceneCloudPct,0)+'% da cena)' : '')).join(' · ')
+        +'. As falhas nas imagens são nuvem, sombra ou falta de imagem.', PDF_M, y, PDF_W-2*PDF_M, 21);
+    }
     pages.push(c);
   }
   // página 2 — o que mudou e o que não mudou
   {
     const {c, g} = pdfNewPage();
+    const nv = [a,b].filter(isCloudy);
     let y = pdfHeader(g, (prefix || 'O que mudou')+' — '+titulo,
-      'Mapa de mudança pixel a pixel (10 m): verde = NDVI subiu '+fmtNum(CHG_THR,2)+' ou mais · vermelho = caiu '+fmtNum(CHG_THR,2)+' ou mais · cinza = estável (não mudou) · branco = sem imagem (nuvem) em uma das datas.');
+      'Mapa de mudança pixel a pixel (10 m): verde = NDVI subiu '+fmtNum(CHG_THR,2)+' ou mais · vermelho = caiu '+fmtNum(CHG_THR,2)+' ou mais · cinza = estável (não mudou) · branco = sem imagem (nuvem) em uma das datas.'
+      + (nv.length ? '   Atenção: '+nv.map(p=> fmtDateBR(p.date)+' tinha '+fmtNum(p.cloudPct||0,0)+'% do talhão com nuvem').join(' e ')+'.' : ''));
     const tot = ch ? (ch.n || 1) : 1;
     const mapW = 640, mapH = 600;
     if(ch){
@@ -2261,7 +2539,7 @@ function pdfStepsPage(list){
     const a = list[i-1], b = list[i], ch = changeAnalysis(a, b), tot = ch ? (ch.n||1) : 1;
     if(i%2===0){ g.fillStyle = '#f6faf7'; g.fillRect(PDF_M, y, PDF_W-2*PDF_M, 34); }
     const d = b.mean - a.mean;
-    const cells = [fmtDateBR(a.date)+' → '+fmtDateBR(b.date), fmtNum(a.mean,2)+' → '+fmtNum(b.mean,2)+' ('+(d>=0?'+':'−')+fmtNum(Math.abs(d),2)+')',
+    const cells = [fmtDateBR(a.date)+(isCloudy(a)?' ☁':'')+' → '+fmtDateBR(b.date)+(isCloudy(b)?' ☁':''), fmtNum(a.mean,2)+' → '+fmtNum(b.mean,2)+' ('+(d>=0?'+':'−')+fmtNum(Math.abs(d),2)+')',
       ch ? pctTxt(ch.up/tot*100) : '—', ch ? pctTxt(ch.same/tot*100) : '—', ch ? pctTxt(ch.down/tot*100) : '—'];
     g.fillStyle = '#25332b'; g.font = '16px sans-serif'; cx = PDF_M+10;
     cells.forEach((t,k)=>{ g.fillText(t, cx, y+23); cx += cols[k][1] + (k===1 ? 20 : 0); });
@@ -2278,11 +2556,12 @@ function pdfStepsPage(list){
       const x = PDF_M + col*(tw+gap);
       if(y + row*(th+60) + th > PDF_H-110) break;
       g.font = 'bold 15px sans-serif';
-      const r = pdfDrawImage(g, t.ch.canvas, fmtDateBR(t.a.date).slice(0,5)+' → '+fmtDateBR(t.b.date).slice(0,5), x, y + row*(th+60), tw, th);
+      const r = pdfDrawImage(g, t.ch.canvas, fmtDateBR(t.a.date).slice(0,5)+' → '+fmtDateBR(t.b.date).slice(0,5)+((isCloudy(t.a)||isCloudy(t.b)) ? ' ☁' : ''), x, y + row*(th+60), tw, th);
       col++; if(col>=per){ col=0; row++; }
     }
     y += (row + (col?1:0))*(Math.min(tw,260)+60);
     pdfLegendChips(g, [{rgb:CHG_COLORS.up,label:'melhorou'},{rgb:CHG_COLORS.same,label:'estável'},{rgb:CHG_COLORS.down,label:'piorou'}], PDF_M, Math.min(y, PDF_H-100), 'Cores:');
+    if(list.some(isCloudy) && y < PDF_H-120){ g.fillStyle = '#9a6200'; g.font = '15px sans-serif'; g.fillText('☁ = data com nuvem no talhão: a parte branca do mapa ficou sem comparação.', PDF_M, Math.min(y, PDF_H-100)+28); }
   }
   return c;
 }
@@ -3348,7 +3627,7 @@ function placeFlagsOver(canvas, layer, item){
   const sc = Math.min(cw/item.width, ch/item.height);
   const ox = canvas.offsetLeft + canvas.clientLeft + (cw - item.width*sc)/2;
   const oy = canvas.offsetTop + canvas.clientTop + (ch - item.height*sc)/2;
-  if(item.trt) placeTrtOver(layer, item, ox, oy, sc);
+  placeTrtOver(layer, item, ox, oy, sc);
   const pts = flags.map((f,i)=>({lat:f.lat, lon:f.lon, n:i+1, name:f.name}));
   if(lastGpsFix) pts.push({lat:lastGpsFix.lat, lon:lastGpsFix.lon, me:true});
   pts.forEach(f=>{
@@ -3380,11 +3659,24 @@ function trtLabelPixels(p){
 }
 function placeTrtOver(layer, p, ox, oy, sc){
   if(!p.geo) return;
-  const t = trtNorm(p.trt), geo = p.geo, W = p.width*sc, H = p.height*sc;
+  const poly = scenePoly(p);
+  if(!p.trt && !poly) return;
+  const t = p.trt ? trtNorm(p.trt) : null, geo = p.geo, W = p.width*sc, H = p.height*sc;
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('width', W); svg.setAttribute('height', H);
   svg.style.cssText = 'position:absolute;left:'+ox+'px;top:'+oy+'px;overflow:hidden;pointer-events:none;';
+  if(poly){
+    const ptsTxt = poly.map(q=>{ const [px,py] = flagPixel(geo, q[0], q[1]); return (px*sc).toFixed(1)+','+(py*sc).toFixed(1); }).join(' ');
+    [['rgba(0,0,0,.55)',4],['#ffd60a',2]].forEach(([col,wd])=>{
+      const pg = document.createElementNS(NS, 'polygon');
+      pg.setAttribute('points', ptsTxt); pg.setAttribute('fill', 'none');
+      pg.setAttribute('stroke', col); pg.setAttribute('stroke-width', wd); pg.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(pg);
+    });
+  }
+  layer.appendChild(svg);
+  if(!t) return;
   t.linesUtm.forEach(l=>{
     const a = [(l[0][0]-geo.e0)/geo.rx*sc, (l[0][1]-geo.n0)/geo.ry*sc], b = [(l[1][0]-geo.e0)/geo.rx*sc, (l[1][1]-geo.n0)/geo.ry*sc];
     const dx = b[0]-a[0], dy = b[1]-a[1], len = Math.hypot(dx,dy)||1, big = (W+H)*2/len;
@@ -3396,7 +3688,6 @@ function placeTrtOver(layer, p, ox, oy, sc){
       svg.appendChild(ln);
     });
   });
-  layer.appendChild(svg);
   const full = W >= 340;
   trtLabelPixels(p).forEach(o=>{
     const d = document.createElement('div');
@@ -3412,9 +3703,7 @@ function placeAllNdviFlags(){
     placeFlagsOver(p.canvas, document.getElementById('ndviFlags_'+idx), p);
     if(p.rgbCanvas) placeFlagsOver(p.rgbCanvas, document.getElementById('ndviRgbFlags_'+idx), p);
   });
-  if(lbKind==='ndvi' && document.getElementById('lightbox').classList.contains('open')){
-    const item = ndviScenes[lbIdx]; placeFlagsOver(document.getElementById('lightboxCanvas'), document.getElementById('lbFlagLayer'), item);
-  }
+  if(lbKind==='ndvi' && document.getElementById('lightbox').classList.contains('open')) lbLayout();
 }
 window.addEventListener('resize', ()=> requestAnimationFrame(placeAllNdviFlags));
 function drawFlagsOnCanvas(g, item, ix, iy, sx, sy){
@@ -3753,6 +4042,7 @@ async function openCog(href){
   return GeoTIFF.fromCustomClient(new RangeClient(href + (href.includes('?')?'&':'?') + tok));
 }
 
+// status de cada pixel: 0 fora do talhão · 1 limpo · 2 nuvem · 3 sem imagem · 4 sombra de nuvem · 5 cirro · 6 neve
 async function ndviDoTalhao(item, pts, onStep, opts){
   opts = opts || {};
   onStep('abrindo a cena…');
@@ -3767,12 +4057,18 @@ async function ndviDoTalhao(item, pts, onStep, opts){
   let minE=Infinity,maxE=-Infinity,minN=Infinity,maxN=-Infinity;
   xy.forEach(([e,n])=>{ minE=Math.min(minE,e); maxE=Math.max(maxE,e); minN=Math.min(minN,n); maxN=Math.max(maxN,n); });
   const [ox,oy] = imgR.getOrigin(), [rx,ry] = imgR.getResolution();
+  if(!(ry < 0)) throw new Error('orientação da cena não reconhecida');
   const W = imgR.getWidth(), H = imgR.getHeight();
-  const x0 = Math.max(0, Math.floor((minE-ox)/rx)), x1 = Math.min(W, Math.ceil((maxE-ox)/rx));
-  const y0 = Math.max(0, Math.floor((maxN-oy)/ry)), y1 = Math.min(H, Math.ceil((minN-oy)/ry));
-  if(x1<=x0 || y1<=y0) throw new Error('o talhão está fora desta cena');
-  const w = x1-x0, h = y1-y0;
+  // grade do talhão inteiro, alinhada aos pixels de 10 m (não depende do quadro do satélite)
+  const gx0 = ox + Math.floor((minE-ox)/rx)*rx, gx1 = ox + Math.ceil((maxE-ox)/rx)*rx;
+  const gyT = oy + Math.floor((maxN-oy)/ry)*ry, gyB = oy + Math.ceil((minN-oy)/ry)*ry;
+  const w = Math.round((gx1-gx0)/rx), h = Math.round((gyB-gyT)/ry);
+  if(w<=0 || h<=0) throw new Error('talhão sem área');
   if(w*h > 4000000) throw new Error('área grande demais ('+w+'×'+h+' pixels) — divida em talhões menores');
+  const c0 = Math.round((gx0-ox)/rx), r0 = Math.round((gyT-oy)/ry); // coluna/linha do quadro no canto da grade
+  const x0 = Math.max(0, c0), x1 = Math.min(W, c0+w), y0 = Math.max(0, r0), y1 = Math.min(H, r0+h);
+  if(x1<=x0 || y1<=y0) throw new Error('o talhão está fora desta cena');
+  const ww = x1-x0;
 
   onStep('lendo banda vermelha…');
   const red = (await imgR.readRasters({window:[x0,y0,x1,y1], samples:[0]}))[0];
@@ -3815,48 +4111,82 @@ async function ndviDoTalhao(item, pts, onStep, opts){
   onStep('calculando…');
   const baseline = parseFloat(item.properties['s2:processing_baseline'] || '0');
   const off = baseline >= 4 ? 1000 : 0; // a partir da versão 04.00 o L2A soma 1000 aos valores
-  const values = new Float32Array(w*h), valid = [];
-  const rgbData = vis ? new Uint8ClampedArray(w*h*4) : null;
-  let inside=0, cloud=0, nodata=0;
-  const cls = {nuvem:0, sombra:0, cirro:0, neve:0};
+  const values = new Float32Array(w*h).fill(NaN), st = new Uint8Array(w*h);
+  const rgbData = new Uint8ClampedArray(w*h*4);
+  let hasRgb = false;
   for(let j=0;j<h;j++){
-    const N = oy + (y0+j+0.5)*ry;
+    const N = gyT + (j+0.5)*ry, tr = r0 + j;
     for(let i=0;i<w;i++){
-      const k = j*w+i, E = ox + (x0+i+0.5)*rx;
-      if(!pointInPoly(E, N, xy)){ values[k]=NaN; continue; }
-      inside++;
-      if(rgbData){
+      const k = j*w+i, E = gx0 + (i+0.5)*rx, tc = c0 + i;
+      if(!pointInPoly(E, N, xy)) continue;
+      if(tc<x0 || tc>=x1 || tr<y0 || tr>=y1){ st[k] = 3; continue; } // fora deste quadro
+      if(vis){
         const ci = Math.floor((E - vi.vox)/vi.vrx) - vi.vx0, cj = Math.floor((N - vi.voy)/vi.vry) - vi.vy0;
         if(ci>=0 && cj>=0 && ci<vi.vw && cj<vi.vh){
           const vk = cj*vi.vw+ci;
-          rgbData[k*4]=vis[0][vk]; rgbData[k*4+1]=vis[1][vk]; rgbData[k*4+2]=vis[2][vk]; rgbData[k*4+3]=255;
+          if(vis[0][vk] || vis[1][vk] || vis[2][vk]){ rgbData[k*4]=vis[0][vk]; rgbData[k*4+1]=vis[1][vk]; rgbData[k*4+2]=vis[2][vk]; rgbData[k*4+3]=255; hasRgb = true; }
         }
       }
-      const r0 = red[k], n0 = nir[k];
-      if(r0===0 || n0===0){ values[k]=NaN; nodata++; continue; }
+      const rk = (tr-y0)*ww + (tc-x0);
+      const rv = red[rk], nv = nir[rk];
+      if(rv===0 || nv===0){ st[k] = 3; continue; }
+      let s = 1;
       if(scl){
         const ci = Math.floor((E - si.sox)/si.srx) - si.sx0, cj = Math.floor((N - si.soy)/si.sry) - si.sy0;
         if(ci>=0 && cj>=0 && ci<si.sw && cj<si.sh){
           const c = scl[cj*si.sw+ci];
-          if(c===0 || c===1){ values[k]=NaN; nodata++; continue; }
-          if(c===3 || c===8 || c===9 || c===10 || c===11){
-            if(c===3) cls.sombra++; else if(c===10) cls.cirro++; else if(c===11) cls.neve++; else cls.nuvem++;
-            if(!opts.ignoreMask){ values[k]=NaN; cloud++; continue; }
-          }
+          if(c===0 || c===1){ st[k] = 3; continue; }
+          if(c===3) s = 4; else if(c===8 || c===9) s = 2; else if(c===10) s = 5; else if(c===11) s = 6;
         }
       }
-      const r = Math.max(0, r0-off), n = Math.max(0, n0-off), s = n+r;
-      if(s<=0){ values[k]=NaN; nodata++; continue; }
-      const v = (n-r)/s; values[k]=v; valid.push(v);
+      const r = Math.max(0, rv-off), n = Math.max(0, nv-off), sum = n+r;
+      if(sum<=0){ st[k] = 3; continue; }
+      st[k] = s; values[k] = (n-r)/sum;
     }
   }
-  if(inside===0) throw new Error('nenhum pixel de 10 m dentro do talhão — ele é muito pequeno?');
-  const sw = utmToLatLon(ox + x0*rx, oy + y1*ry, zone, south);
-  const ne = utmToLatLon(ox + x1*rx, oy + y0*ry, zone, south);
-  Object.keys(cls).forEach(k=> cls[k] = cls[k]/inside*100);
-  return { values, valid, width:w, height:h, inside, cloud, nodata, cls, bounds:[sw,ne], areaHa: inside*Math.abs(rx*ry)/10000,
-    rgb: rgbData ? {data: rgbData, width:w, height:h} : null,
-    geo: {zone, south, e0: ox + x0*rx, n0: oy + y0*ry, rx, ry} };
+  const sw = utmToLatLon(gx0, gyB, zone, south);
+  const ne = utmToLatLon(gx1, gyT, zone, south);
+  const part = { values, st, width:w, height:h, bounds:[sw,ne], pixArea: Math.abs(rx*ry),
+    rgb: (vis && hasRgb) ? {data: rgbData, width:w, height:h} : null,
+    geo: {zone, south, e0: gx0, n0: gyT, rx, ry} };
+  const res = mergeNdviParts([part], opts);
+  if(res.inside===0) throw new Error('nenhum pixel de 10 m dentro do talhão — ele é muito pequeno?');
+  return res;
+}
+// junta os pedaços do talhão vindos de quadros diferentes da mesma data (mesma grade) e faz as contas
+function mergeNdviParts(parts, opts){
+  opts = opts || {};
+  const score = (p)=>{ let n=0; for(let k=0;k<p.st.length;k++) if(p.st[k] && p.st[k]!==3) n++; return n; };
+  const base = parts.slice().sort((a,b)=> score(b)-score(a))[0];
+  const w = base.width, h = base.height, g0 = base.geo;
+  const values = Float32Array.from(base.values), st = Uint8Array.from(base.st);
+  const rgb = base.rgb ? {data: Uint8ClampedArray.from(base.rgb.data), width:w, height:h} : null;
+  parts.forEach(p=>{
+    if(p===base) return;
+    const g = p.geo;
+    if(p.width!==w || p.height!==h || g.zone!==g0.zone || g.south!==g0.south || Math.abs(g.e0-g0.e0)>1 || Math.abs(g.n0-g0.n0)>1) return;
+    for(let k=0;k<st.length;k++){
+      if(st[k]!==3 || !p.st[k] || p.st[k]===3) continue;
+      st[k] = p.st[k]; values[k] = p.values[k];
+      if(rgb && p.rgb) for(let c=0;c<4;c++) rgb.data[k*4+c] = p.rgb.data[k*4+c];
+    }
+  });
+  let inside=0, cloud=0, nodata=0;
+  const cnt = {nuvem:0, sombra:0, cirro:0, neve:0}, valid = [];
+  const out = new Float32Array(w*h);
+  for(let k=0;k<st.length;k++){
+    const s = st[k]; out[k] = NaN;
+    if(!s) continue;
+    inside++;
+    if(s===3){ nodata++; continue; }
+    if(s===2) cnt.nuvem++; else if(s===4) cnt.sombra++; else if(s===5) cnt.cirro++; else if(s===6) cnt.neve++;
+    if(s!==1 && !opts.ignoreMask){ cloud++; continue; }
+    out[k] = values[k]; valid.push(values[k]);
+  }
+  const cls = {};
+  Object.keys(cnt).forEach(k=> cls[k] = inside ? cnt[k]/inside*100 : 0);
+  return { values: out, st, valid, width:w, height:h, inside, cloud, nodata, missing: nodata, cls, bounds: base.bounds,
+    areaHa: inside*base.pixArea/10000, rgb, geo: g0, pixArea: base.pixArea };
 }
 
 let generating = false;
@@ -3885,19 +4215,29 @@ async function gerarNdviGrupo(gi, silent, opts){
   if(pts.length<3){ setText('statusSat','Marque o talhão primeiro.', true); return false; }
   if(btn) btn.disabled = true;
   let lastErr = null, cloudRes = null;
+  // a mesma data pode vir em mais de um quadro do satélite: junta os quadros até cobrir o talhão inteiro
+  const parts = [];
   for(const item of g.items){
     try{
-      const res = await ndviDoTalhao(item, pts, (s)=>{ if(msg) msg.textContent = s; }, opts);
+      parts.push(await ndviDoTalhao(item, pts, (s)=>{ if(msg) msg.textContent = s; }, opts));
+      const m = mergeNdviParts(parts, opts);
+      if(m.missing <= m.inside*0.01) break;
+    }catch(err){ lastErr = err; }
+  }
+  if(parts.length){
+    try{
+      const res = mergeNdviParts(parts, opts);
       const visPct = res.valid.length / res.inside * 100;
       if(res.valid.length < Math.max(4, res.inside*0.15)){
         if(res.cloud > res.nodata){ lastErr = new Error('talhão '+fmtNum(100-visPct,0)+'% coberto por nuvem'); cloudRes = res; }
         else lastErr = new Error('sem imagem válida sobre o talhão');
-        continue;
+        throw lastErr;
       }
       const trt = (splitLines.length && res.geo) ? computeTrtSides(res.geo, res.width, res.height, pts, splitLines) : null;
       addSceneToHistory({date:g.date, talhao, values:res.values, valid:res.valid, width:res.width, height:res.height,
         source:'sat', cloudPct: opts.ignoreMask ? (res.cls.nuvem+res.cls.sombra+res.cls.cirro+res.cls.neve) : res.cloud/res.inside*100, areaHa: res.areaHa, bounds: res.bounds, rgb: res.rgb, geo: res.geo, trt, trtAuto: !!trt,
-        cloudSplit: res.cls, maskIgnored: !!opts.ignoreMask});
+        cloudSplit: res.cls, maskIgnored: !!opts.ignoreMask, poly: pts, missingPct: res.missing/res.inside*100,
+        sceneCloudPct: (g.items[0] && g.items[0].properties && g.items[0].properties['eo:cloud_cover']!=null) ? +g.items[0].properties['eo:cloud_cover'] : null});
       if(msg) msg.innerHTML = '<span style="color:var(--green-700);font-weight:600;">✅ No histórico · NDVI médio '+fmtNum(ndviScenes.find(p=>p.date===g.date && p.talhao===talhao).mean,2)+'</span>';
       if(btn){ btn.textContent = '↻ Gerar de novo'; btn.disabled = false; }
       if(!silent) setText('statusSat', fmtDateBR(g.date)+' adicionada ao histórico. Gere outras datas ou abra o histórico.');
